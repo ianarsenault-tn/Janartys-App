@@ -3,6 +3,7 @@ import { filterLibrary } from "./customer-model.js";
 import { availabilityFor } from "./case-actions.js";
 export const esc = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const paths = {
+  phone: '<path d="M5 3h3l2 5-3 2a16 16 0 0 0 7 7l2-3 5 2v3a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
   share: '<path d="M12 15V3m-5 5 5-5 5 5M6 10H4v11h16V10h-2"/>',
   visit: '<path d="m9 5 7 7-7 7"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',

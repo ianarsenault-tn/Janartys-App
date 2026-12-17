@@ -149,3 +149,27 @@
   font-size: 15px;
   padding: 20px 4px;
 }
+
+.hours-sheet .hours-today { margin-bottom: 6px; }
+.visit-phone {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding-block: 4px;
+  border-block: 1px solid #eee2de;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.visit-phone a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  min-height: 44px;
+  color: #843378;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.visit-phone svg { width: 18px; height: 18px; flex: none; }

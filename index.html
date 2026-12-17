@@ -83,6 +83,7 @@
           done = true;
           splash.remove();
           app.inert = false;
+          window.dispatchEvent(new Event('janartys-revealed'));
           if (theme) theme.setAttribute("content", "#FFF8F0");
         }
         function reveal() {

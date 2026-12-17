@@ -254,7 +254,16 @@ for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) 
       const noCalls = async () => assert.equal(await page.locator('a[href^="tel:"]').count(), 0);
       await noCalls();
       await page.locator(".ig-card-photo > .nav-mark").waitFor({ state: "attached" });
-      await tab("Visit us"); await noCalls(); await close(page);
+      await tab("Visit us");
+      const phone = page.getByRole("link", { name: "Call Janarty’s at 615-918-0085" });
+      assert.equal(await phone.getAttribute("href"), "tel:+16159180085");
+      assert.equal(await phone.innerText(), "615-918-0085");
+      assert.ok(await phone.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.height >= 44 && r.top >= document.querySelector(".hours-today").getBoundingClientRect().bottom
+          && r.bottom <= document.querySelector(".hours-visit-label").getBoundingClientRect().top;
+      }));
+      await close(page); await noCalls();
       await action("surprise").click();
       await page.locator(".story-sheet").waitFor(); await noCalls();
       assert.equal(await action("flavor-alerts").count(), 0);
@@ -281,6 +290,71 @@ for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) 
       await action("lock-case").click();
       await page.locator(".case-screen").waitFor();
       assert.equal(await page.evaluate(() => window.uiWrites), 0);
+    } finally { await browser?.close(); await server.close(); }
+  });
+
+  test(`${engine}: short swipes, tab bar, pointer drags, trackpad and motion settings`, { timeout: 90000 }, async () => {
+    const server = await createServer({ server: { host: "127.0.0.1", port: 0 } });
+    let browser;
+    try {
+      await server.listen();
+      browser = await engines[engine].launch({ executablePath: process.env[`UI_${engine.toUpperCase()}_EXECUTABLE`] || undefined });
+      const page = await browser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+      const errors = [];
+      page.on("pageerror", e => errors.push(e.message));
+      await isolate(page);
+      await page.addInitScript(() => {
+        window.motion = [];
+        document.addEventListener("animationstart", e => window.motion.push(e.animationName));
+      });
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`); await ready(page);
+      const current = () => page.locator(".customer-nav [aria-current]").getAttribute("data-id");
+      const nav = page.locator(".customer-nav");
+      const waitMotion = name => page.waitForFunction(n => window.motion.includes(n), name, { timeout: 4000 });
+      const slide = async (selector, dx, view) => {
+        await touchStroke(page, engine, page.locator(selector).first(), dx, 5);
+        assert.equal(await current(), view, selector);
+        assert.equal(await page.getByRole("dialog").count(), 0);
+      };
+      await waitMotion("scoop-in");
+      await slide(".case .card", -52, "library");
+      await waitMotion("tab-slide"); await waitMotion("tab-highlight");
+      await slide(".customer-nav", -70, "favorites");
+      await slide(".customer-nav", -70, "alerts");
+      await slide(".alert-option strong", 66, "favorites");
+      assert.equal(await page.evaluate(() => localStorage.getItem("janartys-customer-v1")), null, "swiping on an alert label never toggles it");
+      await slide(".customer-nav", 72, "library");
+      await slide(".customer-nav", 72, "case");
+      await slide(".visit-link", -56, "library");
+      const drag = async (from, to) => {
+        await page.mouse.move(from, 60);
+        await page.mouse.down(); await page.mouse.move(to, 65, { steps: 7 }); await page.mouse.up();
+      };
+      await drag(150, 265); assert.equal(await current(), "case");
+      await drag(240, 116); assert.equal(await current(), "library");
+      const wheel = (dx, dy) => nav.evaluate((el, [deltaX, deltaY]) => {
+        for (let i = 0; i < 10; i++) el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX, deltaY }));
+      }, [dx,dy]);
+      await wheel(1, 45); assert.equal(await current(), "library");
+      await wheel(30, 1); assert.equal(await current(), "favorites");
+      await page.waitForTimeout(260); // separate the reverse gesture from trackpad momentum
+      await wheel(-30, 1); assert.equal(await current(), "library");
+      await page.locator(".library-detail").first().click();
+      await page.locator(".story-sheet .favorite-button").click();
+      await waitMotion("heart-pop"); await waitMotion("heart-ring");
+      await close(page);
+      await page.getByRole("button", { name: "Alerts", exact: true }).click();
+      await page.locator(".alert-option input").first().check();
+      await waitMotion("switch-on");
+      await page.locator(".alert-option input").first().uncheck();
+      await waitMotion("switch-off");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.evaluate(() => { window.motion = []; });
+      await slide(".customer-nav", 72, "favorites");
+      await page.locator(".library-detail").first().click(); await close(page);
+      assert.deepEqual(await page.evaluate(() => window.motion), []);
+      assert.equal(await page.evaluate(() => window.uiWrites), 0);
+      assert.deepEqual(errors, []);
     } finally { await browser?.close(); await server.close(); }
   });
 
@@ -801,7 +875,7 @@ for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) 
           assert.equal(await page.getByRole('dialog').count(),0);
           await tab('Freezer');
           for (const options of [{verticalFirst:true},{secondary:true},{cancelable:false},{cancel:true},{x:width-5}]) {
-            await touchStroke(page,engine,page.locator('.nav.brand'),-130,12,{native:false,...options});
+            await touchStroke(page,engine,page.locator('.nav.brand .nav-title'),-130,12,{native:false,...options});
             assert.equal(await current(),'case','vertical-first, multi-touch, active scrolling, cancel, and edge gestures stay put');
           }
           // Freezer hours and Instagram links remain controls, not swipe areas.

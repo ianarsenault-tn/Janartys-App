@@ -42,7 +42,7 @@ Customers do not need an account. Four bottom-navigation tabs organize the exper
 
 ### Flavor library and favorites
 
-- Swipe left or right through **Freezer**, **Flavors**, **Favorites**, and **Alerts**, or use the bottom navigation. Swipes stop at either end and tolerate a small diagonal start before moving horizontally. Vertical scrolling, form controls, and Instagram controls keep their normal behavior.
+- Swipe left or right through **Freezer**, **Flavors**, **Favorites**, and **Alerts**, or use the bottom navigation. Swipe over the content or along the tab bar. Mouse drags and horizontal trackpad gestures also work. Swipes stop at either end and tolerate a small diagonal start before moving horizontally. Vertical scrolling, form controls, and Instagram controls keep their normal behavior.
 - Browse active flavors received from the live shop document, including flavors not currently in the freezer. Archived flavors remain in saved Favorites with an Archived label, so they can still be removed or restored later.
 - Search by flavor name, description, or tags. Combine **In the freezer** and **Dairy-free** filters, including within Favorites.
 - Each tab remembers its search, filters, and scroll position during the session. After staff confirmation, available favorites sort first. Otherwise, **Last lineup** and **Last listed** describe the previous menu.
@@ -54,7 +54,7 @@ Customers do not need an account. Four bottom-navigation tabs organize the exper
 
 - The status card shows whether the shop is open, its closing time, or its next scheduled opening. Tap it for today’s hours, the regular schedule, and upcoming dated exceptions.
 - The configured schedule is Wednesday–Sunday, 11:30am–9pm, with Monday and Tuesday closed. Staff can override today’s schedule or plan holiday closures and special openings in advance. Time calculations use `America/Chicago`.
-- **Visit us** shows hours and directions in Apple Maps, Google Maps, or Waze. The number appears as plain text below directions. Menu and detail screens have no phone shortcut.
+- **Visit us** shows hours and directions in Apple Maps, Google Maps, or Waze. Tap **615-918-0085** just below today’s hours to call. Menu and flavor detail screens have no phone shortcut.
 - A **From the shop** banner displays the latest active notice above the freezer. Posting another notice replaces it; notices expire at midnight in the shop’s time zone.
 - The **From @janartys** card shows a staff-selected image and caption and links to the configured Instagram post/profile. The optional automatic feed also supports tap-to-play videos with native controls and an **Open in Instagram** fallback. Setup is still pending; the feed remains disabled. See [INSTAGRAM.md](INSTAGRAM.md).
 
@@ -133,7 +133,7 @@ Hours overrides apply only to their stored shop date. Manager includes **Connect
 - A branded splash appears for roughly one second on each page/app launch, with a bounded fallback so it cannot remain indefinitely.
 - The freezer has inner padding around its responsive card grid. Multiword names wrap between words where possible. Long words can use the full card width below the scoop.
 - Phone and iPad layouts support portrait, landscape, dynamic viewport height, and safe-area insets around notches and the home indicator. Wider app windows use a tablet layout capped at 1280px.
-- Subtle card presses, freezer entrance/arrival motion, and animated detail sheets provide feedback. Supported native devices add light haptics for flavor/favorite interactions and successful swaps.
+- Scoops appear in sequence after launch. Tabs slide in the direction of travel, the selected tab highlight glides into place, and hearts and alert switches animate on selection. Supported native devices add light haptics for flavor/favorite interactions and successful swaps.
 - Sheets support close buttons, backdrop dismissal, dragging the handle down, and Escape. Keyboard focus is contained within an open sheet and restored to the triggering control where available; background content becomes inactive.
 - Phone drawers expand higher when needed and scroll for longer content. Bottom controls have clearance above the home indicator, while the background remains blurred when a drawer is open.
 - Search fields preserve focus during filtering. Controls expose labels and selected states, and status changes use accessible announcements.

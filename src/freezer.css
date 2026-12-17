@@ -113,7 +113,16 @@
   .swap-sheet .swap-sub { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .alert-option input::before { transition: transform 160ms ease; }
+  .alert-option .just-toggled::before { animation: switch-on 180ms ease-out; }
+  .alert-option .just-toggled:not(:checked)::before { animation-name: switch-off; }
+  .case-enter .scoop { animation: scoop-in 355ms cubic-bezier(.2,.7,.35,1) calc(32ms * var(--pan-index)) backwards; }
+  .favorite-button.hearted { position: relative; }
+  .favorite-button.hearted::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px;
+    border: 2px solid #c766b8; border-radius: 50%; pointer-events: none;
+    animation: heart-ring 390ms ease-out forwards;
+  }
+  .story-actions .favorite-button.hearted::after { left: 21px; }
   .favorite-button.hearted svg { animation: heart-pop 350ms ease-out; }
   .story-sheet:not(.settled) .story-scoop { animation: scoop-in 420ms ease-out; }
   .card.pop::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
@@ -121,6 +130,12 @@
     animation: new-pan 680ms ease-out forwards; }
 }
 @keyframes new-pan { to { background-position: 0 0; } }
+@keyframes switch-on { from { transform: translateX(0); } }
+@keyframes switch-off { from { transform: translateX(18px); } }
+@keyframes heart-ring {
+  from { transform: translate(-50%,-50%) scale(.65); opacity: .85; }
+  to { transform: translate(-50%,-50%) scale(1.8); opacity: 0; }
+}
 @keyframes heart-pop { 40% { transform: scale(1.32) rotate(-7deg); } 75% { transform: scale(.94); } }
 @keyframes scoop-in { from { transform: translateY(8px) scale(.82); } 62% { transform: translateY(-2px) scale(1.07); } }
 

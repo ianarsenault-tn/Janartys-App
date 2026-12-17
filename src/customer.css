@@ -1,8 +1,30 @@
 .customer-nav{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:5px max(8px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:#fffdf9;border-top:1px solid #e9ded8;z-index:10}
 .customer-nav button{border:0;background:none;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);font-size:10px;font-weight:600;border-radius:12px}
-.customer-nav button[aria-current]{color:#933a90;background:#f8eef7}
+.customer-nav button[aria-current] { position: relative; isolation: isolate; color: #933a90; }
+.customer-nav button[aria-current]::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit;
+  pointer-events: none; background: #f8eef7;
+}
 .has-sheet .customer-nav{pointer-events:none}
-.case-screen,.collection-screen{touch-action:pan-y pinch-zoom}
+.case-screen, .collection-screen, .customer-nav {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.collection-screen input { -webkit-user-select: text; user-select: text; }
+@media (prefers-reduced-motion: no-preference) {
+  .screen.swiping { transform: translateX(var(--swipe-offset)); animation: none; }
+  .screen:is(.case-screen, .collection-screen):not(.swiping) { transition: transform 165ms ease-out; }
+  .screen.tab-forward { --slide-start: 28px; }
+  .screen.tab-back { --slide-start: -28px; }
+  .screen:is(.tab-forward, .tab-back):not(.swiping) { animation: tab-slide 220ms cubic-bezier(.2,.8,.25,1); }
+  .customer-nav .tab-selected::before { animation: tab-highlight 260ms cubic-bezier(.2,.8,.2,1); }
+  .customer-nav .tab-selected svg { animation: tab-lift 300ms ease-out; }
+}
+@keyframes tab-slide { from { transform: translateX(var(--slide-start)); opacity: .65; } }
+@keyframes tab-highlight { from { transform: translateX(var(--tab-start)); } }
+@keyframes tab-lift { 40% { transform: translateY(-3px) scale(1.1); } }
 .collection-header{padding:var(--screen-header-top) 20px 18px;flex:none}
 .collection-kicker{font:700 10px/1.4 var(--heading);letter-spacing:.09em;text-transform:uppercase;color:#933a90}
 .collection-header h1{font:700 27px/1.13 var(--heading);letter-spacing:-.04em;max-width:300px;margin:9px 0}
