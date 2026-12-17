@@ -5,6 +5,7 @@
 	"includePlugins": [
 		"@capacitor/browser",
 		"@capacitor/haptics",
+		"@capacitor/share",
 		"@capacitor/splash-screen",
 		"@capacitor/status-bar"
 	],
@@ -40,13 +41,15 @@
 			"showSpinner": false
 		},
 		"StatusBar": {
-			"style": "DARK",
+			"style": "LIGHT",
+			"overlaysWebView": true,
 			"backgroundColor": "#FFF8F0"
 		}
 	},
 	"packageClassList": [
 		"CAPBrowserPlugin",
 		"HapticsPlugin",
+		"SharePlugin",
 		"SplashScreenPlugin",
 		"StatusBarPlugin"
 	]

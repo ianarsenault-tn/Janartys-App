@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { deleteDoc, deleteField, doc, getDoc, runTransaction, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { confirmationPatch, lineupReview } from "../src/lineup.js";
 import { swapPatch, undoPatch } from "../src/case-actions.js";
 import { archivePatch } from "../src/catalog-actions.js";
 import { addDays, scheduledHoursPatch } from "../src/hours-schedule.js";
@@ -40,6 +41,17 @@ test("public readers can read the flavor board but cannot write, merge, transact
   await assertFails(updateDoc(live(db), { updatedAt: now + 1 }));
   await assertFails(runTransaction(db, async transaction => { await transaction.get(live(db)); transaction.update(live(db), { updatedAt: now + 1 }); }));
   await assertFails(deleteDoc(live(db)));
+});
+
+test("only allowlisted staff can confirm an existing lineup", async () => {
+  const patch = confirmationPatch(fixture(), lineupReview(fixture(), now), now);
+  await assertFails(updateDoc(live(env.unauthenticatedContext().firestore()), patch));
+  await assertFails(updateDoc(live(auth("other-account", staff[0][1])), patch));
+  for (const [uid, email] of staff) {
+    const board = live(auth(uid, email));
+    await assertSucceeds(updateDoc(board, patch));
+    assert.deepEqual((await getDoc(board)).data().lineupCheck, patch.lineupCheck);
+  }
 });
 
 test("new or recreated accounts cannot inherit a staff email's authority", async () => {

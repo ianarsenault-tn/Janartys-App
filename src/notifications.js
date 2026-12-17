@@ -1,4 +1,6 @@
 import { Capacitor } from "@capacitor/core";
+import { getState } from "./store.js";
+import { recipeIds } from "./flavor-copy.js";
 import { desiredTopics } from "./customer-model.js";
 import { getCustomer, setAlertsEnabled, subscribeCustomer } from "./customer-store.js";
 import { currentStaffUser } from "./staff-auth.js";
@@ -6,7 +8,7 @@ import { PUSH_RELAY_URL } from "./push-config.js";
 
 const native = Capacitor.getPlatform() === "ios" && Capacitor.isPluginAvailable("FirebaseMessaging");
 const listeners = new Set();
-const state = { busy: false, active: false, message: "Choose your alerts, then tap Notify me. Your preferences stay on this device." };
+const state = { busy: false, active: false, available: false, message: native ? "Checking notification availability…" : "Preferences save automatically. No notifications will be sent." };
 const pushKey = "janartys-push-topics-v1";
 let plugin;
 let syncing = Promise.resolve();
@@ -34,13 +36,15 @@ function synchronize() {
       update({ active: false, message: "Alerts are off. Your favorites and preferences are saved." });
       return;
     }
+    if (!state.available) return;
     if ((await api.checkPermissions()).receive !== "granted") {
       update({ active: false, message: "Notifications are disabled in iPhone Settings. You can enable them for Janarty’s there." });
       return;
     }
     const { token } = await api.getToken();
     if (transport.token !== token) transport = { token, topics: [] };
-    const wanted = desiredTopics(getCustomer());
+    const customer = getCustomer();
+    const wanted = desiredTopics({ ...customer, favorites: customer.favorites.flatMap(id => recipeIds(getState(), id)) });
     for (const topic of [...transport.topics]) if (!wanted.includes(topic)) {
       await api.unsubscribeFromTopic({ topic });
       transport.topics = transport.topics.filter(value => value !== topic); persist();
@@ -61,7 +65,7 @@ export async function enableNotifications() {
   }
   update({ busy: true });
   try {
-    if (!await relayReady()) { update({ message: "Your choices are saved. Shop notifications are not active yet." }); return; }
+    if (!await relayReady()) { update({ available: false, active: false, message: "Your choices are saved. Shop notifications are not active yet." }); return; }
     const api = await messaging();
     let permission = await api.checkPermissions();
     // This is the only permission request, reached only through the Notify me button.
@@ -88,13 +92,31 @@ export async function initializeNotifications() {
       window.dispatchEvent(new CustomEvent("janartys-open-notification", { detail: { flavorId: typeof id === "string" ? id : null } }));
     });
     await api.addListener("tokenReceived", () => { if (!state.busy) scheduleSync(); });
+    await checkDelivery();
     if (getCustomer().enabled || transport.token) await synchronize();
   } catch { update({ active: false, message: "Notification setup is unavailable. Your preferences are saved." }); }
 }
+let checkingDelivery;
+function checkDelivery() {
+  if (!checkingDelivery) {
+    checkingDelivery = relayReady().catch(() => false).then(available => {
+      update({ available, active: false, message: available ? "Choose your alerts, then tap Notify me." : "Preferences save automatically. Delivery is unavailable." });
+    }).finally(() => { checkingDelivery = null; });
+  }
+  return checkingDelivery;
+}
+
+async function resumeDelivery() {
+  if (!native || state.busy) return;
+  if (!state.available) await checkDelivery();
+  if (getCustomer().enabled || transport.token) scheduleSync();
+}
 function scheduleSync() { clearTimeout(timer); timer = setTimeout(() => { void synchronize(); }, 250); }
 subscribeCustomer(() => { if (native && !state.busy && (getCustomer().enabled || transport.token)) scheduleSync(); });
-window.addEventListener("online", () => { if (native) scheduleSync(); });
-document.addEventListener("visibilitychange", () => { if (native && document.visibilityState === "visible" && (getCustomer().enabled || transport.token)) scheduleSync(); });
+window.addEventListener("online", resumeDelivery);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") return resumeDelivery();
+});
 
 export async function publishShopEvent(event) {
   if (!PUSH_RELAY_URL) return "The case is saved. Push alerts are awaiting setup.";

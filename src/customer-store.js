@@ -14,8 +14,9 @@ function save(next) {
   catch { storageAvailable = false; }
   for (const callback of listeners) callback(customer);
 }
-export function toggleFavorite(id) {
-  save({ ...customer, favorites: customer.favorites.includes(id) ? customer.favorites.filter(value => value !== id) : [...customer.favorites, id] });
+export function toggleFavorite(id, aliases = [id]) {
+  const selected = customer.favorites.some(key => aliases.includes(key));
+  save({ ...customer, favorites: selected ? customer.favorites.filter(key => !aliases.includes(key)) : [...customer.favorites, id] });
 }
 export function setAlertPreference(key, enabled) {
   if (ALERT_KEYS.includes(key)) save({ ...customer, alerts: { ...customer.alerts, [key]: Boolean(enabled) } });

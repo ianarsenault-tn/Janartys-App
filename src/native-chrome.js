@@ -1,20 +1,3 @@
-/** Native iOS chrome. No-ops on GitHub Pages (no Capacitor runtime). */
+import { Capacitor } from "@capacitor/core";
 
-if (typeof window !== "undefined" && window.Capacitor) {
-  document.documentElement.classList.add("is-native");
-}
-
-function setupNativeStatusBar() {
-  if (typeof window === "undefined" || !window.Capacitor) return;
-  import("@capacitor/status-bar")
-    .then(({ StatusBar, Style }) => {
-      const overlay = true;
-      return Promise.all([
-        StatusBar.setStyle({ style: Style.Dark }),
-        StatusBar.setOverlaysWebView({ overlay }),
-      ]).catch(() => {});
-    })
-    .catch(() => {});
-}
-
-setupNativeStatusBar();
+if (Capacitor.isNativePlatform()) document.documentElement.classList.add("is-native");

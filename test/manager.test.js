@@ -85,7 +85,12 @@ test("automatic feed arrival preserves Manager drafts and broken images fall bac
   assert.ok(card.outerHTML.includes(SEED_INSTAGRAM.caption));
   await h.store.setInstagram({ ...post, caption: "Manual choice using the same photo" });
   card.outerHTML = "unchanged manual card";
-  await h.root.fire("error", { target: { src: post.imageUrl, hasAttribute: name => name === "data-ig-photo" } });
+  let mark;
+  h.document.createElement = tag => ({ tag });
+  const image = { src: post.imageUrl, hasAttribute: name => name === "data-ig-photo", replaceWith: el => { mark = el; } };
+  await h.root.fire("error", { target: image });
+  assert.equal(mark.tag, "span");
+  assert.equal(mark.className, "nav-mark");
   assert.equal(card.outerHTML, "unchanged manual card", "an image error must not loop by repeatedly replacing a manual card");
 });
 
@@ -348,9 +353,11 @@ test("toast titles and notice subtitles render dynamic text without HTML interpr
 test("unchanged closing times do not write or open another notice", async () => {
   const h = await managerHarness();
   await h.change("hours-close-at", "18:30");
+  await h.click("save-hours");
   assert.equal(h.backend.writes.length, 1);
   await h.click("close-sheet");
   await h.change("hours-close-at", "18:30");
+  await h.click("save-hours");
   assert.equal(h.backend.writes.length, 1);
   assert.doesNotMatch(h.root.innerHTML, /aria-label="Preview shop notice"/);
 });
@@ -409,7 +416,11 @@ for (const action of ["hours-normal", "hours-closed", "hours-open", "hours-close
   test(`${action} handles denial and opens a closing notice only after successful save`, async () => {
     const h = await managerHarness();
     await h.input("notice-msg", "Existing notice draft");
-    const save = () => action === "hours-close-at" ? h.change(action, "18:30") : h.click(action);
+    const save = async () => {
+      if (action !== "hours-close-at") return h.click(action);
+      await h.change(action, "18:30");
+      return h.click("save-hours");
+    };
     h.backend.error = failure("permission-denied");
     await save();
     assert.match(h.root.innerHTML, /check staff access and Firestore rules/);
@@ -424,7 +435,7 @@ for (const action of ["hours-normal", "hours-closed", "hours-open", "hours-close
     await pending;
     if (action === "hours-close-at") {
       assert.match(h.root.innerHTML, /aria-label="Preview shop notice"/);
-      assert.match(h.root.innerHTML, /Closing at 6:30pm tonight/);
+      assert.match(h.root.innerHTML, /Closing at 6:30pm today/);
       assert.equal(h.store.getState().lastNotice, null);
     }
   });
@@ -548,5 +559,102 @@ test("a full catalog rejects Add flavor without mutating it", async () => {
   const h = await managerHarness({ remote, app: false });
   await assert.rejects(h.store.addFlavor({ name: "Extra" }), /catalog is full/);
   assert.equal(h.backend.remote.catalog.length, 500);
+  assert.equal(h.backend.writes.length, 0);
+});
+
+test("checking all eight pans writes once and never publishes an alert", async () => {
+  const h = await managerHarness();
+  await h.click("review-lineup");
+  assert.match(h.root.innerHTML, /Check all eight pans/);
+  assert.equal(h.backend.attempts.length, 0);
+  await h.click("confirm-lineup");
+  assert.match(h.root.innerHTML, /Checked today/);
+  assert.deepEqual(Object.keys(h.backend.writes[0]).sort(), ["lineupCheck", "updatedAt"]);
+  await h.click("review-lineup"); await h.click("confirm-lineup");
+  assert.equal(h.backend.attempts.length, 1);
+  assert.deepEqual(h.backend.published, []);
+  await h.click("lock-case");
+  assert.equal(h.backend.signOutCalls, 1);
+  assert.match(h.root.innerHTML, /class="screen case-screen"/);
+  assert.match(h.root.innerHTML, /Checked today/);
+});
+
+test("a different stock state on a retried inspection requires a new review", async () => {
+  const h = await managerHarness();
+  await h.click("review-lineup");
+  const changed = structuredClone(h.backend.remote);
+  changed.availability[changed.caseIds[0]] = { soldOut: true };
+  h.backend.retryWith = changed;
+  await h.click("confirm-lineup");
+  assert.match(h.root.innerHTML, /lineup changed/i);
+  assert.equal(h.backend.writes.length, 0);
+});
+
+test("quick close never saves on selection, rejects morning times and preserves an unsent notice", async () => {
+  const h = await managerHarness();
+  await h.input("notice-msg", "Try our new flavor");
+  for (const value of ["09:00", "11:30", ""]) {
+    await h.change("hours-close-at", value);
+    await h.click("save-hours");
+    assert.match(h.root.innerHTML, /Choose a closing time after/);
+  }
+  await h.change("hours-close-at", "19:00");
+  assert.equal(h.backend.attempts.length, 0);
+  await h.click("save-hours");
+  assert.match(h.root.innerHTML, /Closing at 7pm today/);
+  await h.click("close-sheet");
+  assert.equal(h.backend.remote.hoursOverride.close, "19:00");
+  assert.match(h.root.innerHTML, /Try our new flavor/);
+  assert.equal(h.backend.writes.length, 1);
+  assert.deepEqual(h.backend.published, []);
+});
+
+test("a stale closing-time draft cannot overwrite a new opening time", async () => {
+  const h = await managerHarness();
+  await h.change("hours-close-at", "19:00");
+  h.backend.remote.hoursOverride = { date: h.store.chicagoDate(), closed: false, open: "12:00", close: "18:00" };
+  h.emitSnapshot();
+  await h.click("save-hours");
+  assert.equal(h.backend.writes.length, 0);
+  assert.match(h.root.innerHTML, /hours changed/i);
+});
+
+test("legacy pan defaults match the reviewed recipe without a catalog backfill", async () => {
+  const remote = fixture();
+  const pan = remote.catalog.find(f => f.id === "okinawa-sweet-potato");
+  delete pan.name; delete pan.dairyFree;
+  remote.catalog = remote.catalog.filter(f => f.id !== remote.caseIds[0]);
+  const h = await managerHarness({ remote });
+  await h.click("review-lineup");
+  assert.match(h.root.innerHTML, /Okinawa Sweet Potato · Dairy-free/);
+  await h.click("confirm-lineup");
+  assert.match(h.root.innerHTML, /Checked today/);
+  assert.equal(h.backend.writes.length, 1);
+  assert.deepEqual(h.backend.remote.catalog, remote.catalog);
+  assert.equal("catalog" in h.backend.writes[0], false);
+});
+
+test("a transient push setup failure recovers on foreground without a permission prompt", async () => {
+  let requests = 0, prompts = 0;
+  const h = await managerHarness({
+    app: false, messaging: { addListener: async () => {}, requestPermissions: async () => { prompts++; } },
+    fetchFeed: async url => {
+      assert.equal(url, "https://relay.example/health");
+      if (++requests === 1) throw new Error("Temporary connection failure");
+      return Response.json({ ready: true });
+    },
+  });
+  const notifications = await h.load("notifications.js");
+  await notifications.initializeNotifications();
+  assert.equal(notifications.notificationStatus().available, false);
+  h.document.visibilityState = "hidden";
+  await h.document.fire("visibilitychange");
+  assert.equal(requests, 1);
+  h.document.visibilityState = "visible";
+  await h.document.fire("visibilitychange");
+  assert.equal(notifications.notificationStatus().available, true);
+  await h.document.fire("visibilitychange");
+  assert.equal(requests, 2);
+  assert.equal(prompts, 0);
   assert.equal(h.backend.writes.length, 0);
 });

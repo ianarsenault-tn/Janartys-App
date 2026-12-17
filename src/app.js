@@ -1,4 +1,7 @@
 import "./styles.css";
+import { lineupReview, checkedAt, menuStatus, scoopChoices, season } from "./lineup.js";
+import { recipeName, recipeIds, preferredRecipe, savedRecipe, tastingNote, flavorStory, shareDetails } from "./flavor-copy.js";
+import { normalizeException } from "./hours-schedule.js";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import {
@@ -6,7 +9,6 @@ import {
   HOURS_BLURB,
   SEED_INSTAGRAM,
   SHOP_MAPS_URL,
-  SHOP_PHONE_TEL,
   STAFF_SESSION_KEY,
 } from "./data.js";
 import {
@@ -24,13 +26,13 @@ import { INSTAGRAM_FEED_URL, INSTAGRAM_CONNECT_URL } from "./instagram-config.js
 import { createInstagramConnection } from "./instagram-connect.js";
 import { createInstagramFeed, featuredInstagram, FEED_REFRESH_MS } from "./instagram-feed.js";
 import { setupInstagramVideo } from "./instagram-video.js";
-import { activeNotice, connectionLabel, freshSwap, JUST_OUT_MS, safeImageSrc, swapKey, caseUpdateLabel } from "./presentation.js";
+import { activeNotice, freshSwap, JUST_OUT_MS, safeImageSrc, swapKey } from "./presentation.js";
 import { setupSheetInteractions } from "./sheet-interactions.js";
 import { setupCustomerSwipes } from "./customer-swipes.js";
 import { tapFeedback } from "./feedback.js";
 import { fitFlavorNames, setupFlavorNameFitting } from "./flavor-name-fit.js";
 import { getCustomer, subscribeCustomer, toggleFavorite, setAlertPreference, customerStorageAvailable } from "./customer-store.js";
-import { customerNav, libraryHtml, alertsHtml, favoriteButton, availabilityChips, flavorLocation } from "./customer-ui.js";
+import { customerNav, libraryHtml, alertsHtml, favoriteButton, availabilityChips, flavorLocation, menuBanner, icon } from "./customer-ui.js";
 import { aboutButton, aboutSheet } from "./about-ui.js";
 import { scheduleSheet, scheduledHoursList } from "./hours-ui.js";
 import { addDays } from "./hours-schedule.js";
@@ -43,6 +45,7 @@ import {
   setFlavorArchived,
   availableForSwap,
   caseFlavors,
+  confirmLineup,
   chicagoDate,
   clearHoursOverride,
   flavorById,
@@ -117,6 +120,20 @@ let caseIntroduced = false;
 let readyAnnounced = false;
 let renderedData = "";
 let renderedDay = "";
+let renderedMenu = "";
+const tabHistory = new Map();
+let surpriseTimer;
+const currentMenu = () => menuStatus(getState(), getSyncStatus().live, navigator.onLine);
+const saved = id => savedRecipe(getState(), getCustomer().favorites, id);
+const currentStory = () => flavorById(preferredRecipe(getState(), ui.storyId));
+function menuTitle(menu) {
+  if (menu.kind === "checked") return "In the freezer";
+  return menu.kind === "waiting" ? "The freezer" : "Last known lineup";
+}
+function shopSummary(status) {
+  if (!navigator.onLine || !getSyncStatus().live) return "Hours & directions";
+  return status.open ? "Open " + status.sub.toLowerCase() : status.sub;
+}
 let staffSession = 0;
 let seenSwap = "";
 try { seenSwap = sessionStorage.getItem("janartys-seen-swap") || ""; } catch { /* storage is optional */ }
@@ -156,6 +173,9 @@ const ui = {
   toast: null, // { kind, html, sub }
   add: { name: "", note: "", dairyFree: false, color: "#A948A6" },
   schedule: null,
+  closingDraft: null,
+  closingNotice: "",
+  reviewed: null,
   catalogSearch: "",
   edit: null,
   ig: null, // { imageUrl, caption, permalink } draft in Manager
@@ -201,34 +221,35 @@ function infoSheet() {
 }
 
 function closeAtValue() {
-  const o = getHoursOverride();
-  if (o && !o.closed && o.close) return o.close;
-  return "19:00";
+  return ui.closingDraft?.value ?? (getHoursOverride()?.close || "");
 }
 
-function normalizeTime(value) {
-  const m = String(value || "").match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return "";
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) return "";
-  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-}
-
-async function applyClosingAt(hhmm) {
-  const close = normalizeTime(hhmm) || "19:00";
-  const o = getHoursOverride();
-  const same = o && !o.closed && o.mode === "close-at" && o.close === close;
-  if (same) return;
+async function applyClosingAt() {
+  const draft = ui.closingDraft;
+  if (!draft) return;
+  const open = draft.hours?.open || "11:30";
+  const close = draft.value;
+  if (!normalizeException({ open, close, closed: false })) {
+    ui.operationMessage = "Choose a closing time after " + formatClock(open) + ". For a full closure, use Closed today.";
+    render();
+    return;
+  }
+  if (draft.date !== chicagoDate()) {
+    ui.closingDraft = null;
+    ui.operationMessage = "The shop date changed. Please choose a new time.";
+    render(); return;
+  }
+  if (draft.hours?.close === close) {
+    ui.closingDraft = null;
+    ui.operationMessage = "That closing time is already saved.";
+    render(); return;
+  }
   await staffOperation(() => setHoursOverride({
-    date: chicagoDate(),
-    closed: false,
-    open: o && !o.closed && o.open ? o.open : "11:30",
-    close,
-    mode: "close-at",
-  }), () => {
+    date: draft.date, closed: false, open, close, mode: "close-at",
+  }, draft), () => {
+    ui.closingDraft = null;
     ui.operationMessage = "Hours saved.";
-    ui.notice = `Closing at ${formatClock(close)} tonight.`;
+    ui.closingNotice = "Closing at " + formatClock(close) + " today.";
     ui.sheet = "notice-preview";
   });
 }
@@ -290,13 +311,12 @@ function sheetControls() {
 
 function refreshCaseInfo() {
   const updated = root.querySelector("[data-updated]");
-  if (updated) updated.textContent = caseUpdateLabel(getState());
-  const connection = root.querySelector("[data-connection]");
-  if (connection) {
-    const label = connectionLabel(getSyncStatus().live, navigator.onLine, getState().caseLoaded);
-    connection.dataset.state = label.toLowerCase().replace(" ", "-");
-    connection.querySelector("[data-connection-label]").textContent = label;
-    connection.title = label === "Connected" ? "Receiving updates from the shop" : getState().caseLoaded ? "Showing the last available flavors; reconnect to check for updates" : "Reconnect to load the current flavors";
+  if (updated) updated.textContent = currentMenu().label;
+  const summary = root.querySelector("[data-hours-summary]");
+  if (summary) {
+    const status = getShopStatus();
+    summary.textContent = shopSummary(status);
+    summary.parentElement.classList.toggle("is-open", status.open && getSyncStatus().live && navigator.onLine);
   }
   const banner = root.querySelector("[data-shop-notice]");
   if (banner) {
@@ -370,6 +390,7 @@ function dismissSheet() {
   const finish = () => {
     if (location.hash.startsWith("#/flavor/") || ["#/about", "#/privacy"].includes(location.hash)) history.replaceState(null, "", "#/");
     ui.sheet = null;
+    ui.closingNotice = "";
     ui.selectedPan = null;
     ui.pickId = null;
     ui.storyId = null;
@@ -413,9 +434,16 @@ function goCase() {
 }
 
 function goCustomer(view) {
+  if (isCustomerView()) {
+    tabHistory.set(ui.view, { librarySearch: ui.librarySearch, inCaseOnly: ui.inCaseOnly, dairyFreeOnly: ui.dairyFreeOnly,
+      top: root.querySelector(".screen")?.scrollTop || 0 });
+  }
   ui.view = ["case", "library", "favorites", "alerts"].includes(view) ? view : "case";
   ui.sheet = null; ui.storyId = null; ui.selectedPan = null;
-  ui.librarySearch = ""; ui.inCaseOnly = false; ui.dairyFreeOnly = false;
+  const last = tabHistory.get(ui.view);
+  ui.librarySearch = last?.librarySearch || "";
+  ui.inCaseOnly = !!last?.inCaseOnly;
+  ui.dairyFreeOnly = !!last?.dairyFreeOnly;
   history.replaceState(null, "", ui.view === "case" ? "#/" : `#/${ui.view}`);
   render();
 }
@@ -456,7 +484,7 @@ function goStaff(message = "") {
   if (ui.view === "manager") void instagramConnection.refresh();
 }
 
-async function signOutToUnlock(message) {
+async function signOutToUnlock(message, toFreezer = false) {
   if (ui.signOutBusy) return;
   ui.signOutBusy = true;
   render();
@@ -477,7 +505,12 @@ async function signOutToUnlock(message) {
     ui.add = { name: "", note: "", dairyFree: false, color: "#A948A6" };
     ui.notice = "";
     ui.schedule = null;
-    goStaff(message);
+    ui.reviewed = null;
+    ui.edit = null;
+    ui.closingDraft = null;
+    ui.closingNotice = "";
+    if (toFreezer) goCase();
+    else goStaff(message);
   } catch {
     ui.operationMessage = "Couldn’t sign out. Your session is still open. Try Log out again.";
   } finally {
@@ -546,28 +579,83 @@ function flavorTagsHtml(f) {
 }
 
 function renderStorySheet() {
-  const f = flavorById(ui.storyId);
+  const f = currentStory();
   if (!f) return "";
+  const menu = currentMenu();
+  const current = menu.kind === "checked";
+  const available = notificationStatus().available && !f.archived;
+  const story = flavorStory(f);
+  const stock = availabilityFor(getState(), f.id);
   return `
     <button class="veil" type="button" tabindex="-1" aria-hidden="true" data-act="close-sheet" aria-label="Close"></button>
-    <aside class="sheet story-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(f.name)}">
+    <aside class="sheet story-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(recipeName(f))}">
       ${sheetControls()}
-      <div class="sheet-kicker">${flavorLocation(getState(), f)}</div>
+      <div class="sheet-kicker">${flavorLocation(getState(), f, current)}</div>
       <div class="story-head">
         <span class="story-scoop" style="background: ${esc(f.scoopColor)}"></span>
         <div class="sheet-title">${esc(f.name)}</div>
       </div>
-      <p class="story-body">${esc(f.story || f.note)}</p>
+      ${story ? `<p class="story-body">${esc(story)}</p>` : ""}
       <div class="story-tags">${flavorTagsHtml(f)}</div>
-      <div class="stock-badges">${availabilityChips(getState(), f.id)}</div>
-      <div class="story-actions">${favoriteButton(f, getCustomer().favorites, true)}<button type="button" class="text-button" data-act="flavor-alerts" data-id="${esc(f.id)}">Notify me</button></div>
+      ${stock.soldOut ? "" : `<div class="stock-badges">${availabilityChips(getState(), f.id)}</div>`}
+      ${!current && !f.archived ? menuBanner(menu) : ""}
+      <div class="story-actions">
+        ${favoriteButton(f, saved(f.id), true)}
+        ${available ? `<button type="button" class="text-button" data-act="flavor-alerts" data-id="${esc(f.id)}">${saved(f.id) && getCustomer().alerts.favorites ? "Manage alerts" : "Set up alerts"}</button>` : ""}
+        <button type="button" class="text-button share-flavor" data-act="share-flavor">${icon("share")}Share</button>
+      </div>
+      <p role="status" class="share-result"></p>
     </aside>
   `;
 }
 
+async function shareFlavor() {
+  const f = currentStory();
+  if (!f) return;
+  const details = shareDetails(f);
+  const result = root.querySelector(".share-result");
+  try {
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Share")) {
+      const { Share } = await import("@capacitor/share");
+      await Share.share(details);
+    } else if (navigator.share) await navigator.share(details);
+    else {
+      await navigator.clipboard.writeText(details.url);
+      result.textContent = "Flavor link copied.";
+    }
+  } catch (error) {
+    if (error.name === "AbortError" || /cancel/i.test(error.message)) return;
+    result.innerHTML = `<label>Copy this link<input class="field" readonly value="${esc(details.url)}"></label>`;
+    result.querySelector("input")?.select();
+  }
+}
+
+function surprise() {
+  const choices = scoopChoices(getState());
+  if (!choices.length || surpriseTimer) return;
+  const pick = choices[Math.floor(Math.random() * choices.length)];
+  const screen = root.querySelector(".case-screen");
+  const show = () => {
+    surpriseTimer = null;
+    if (!screen?.isConnected || ui.sheet || !scoopChoices(getState()).some(f => f.id === pick.id)) return;
+    sheetOpener = { act: "surprise" };
+    ui.sheet = "story"; ui.storyId = pick.id;
+    void tapFeedback(); render();
+  };
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+  const cards = [...root.querySelectorAll(".case .card")].filter(el => choices.some(f => f.id === el.dataset.id));
+  const final = cards.findIndex(card => card.dataset.id === pick.id);
+  const count = Math.min(4, cards.length);
+  for (let i = 0; i < count; i++) {
+    const card = cards[(final - count + 1 + i + cards.length) % cards.length];
+    card.animate?.([{ boxShadow: "0 0 0 3px #ac449d", transform: "scale(1.025)" }, { transform: "none" }], { duration: 230, delay: 95 * i });
+  }
+  surpriseTimer = setTimeout(show, count * 95 + 100);
+}
+
 function renderHoursSheet() {
   const status = getShopStatus();
-  const apple = SHOP_MAPS_URL.replace("?q=", "?daddr=");
+  const apple = SHOP_MAPS_URL.replace("?q=", "?daddr=") + "&dirflg=d";
   const google =
     "https://www.google.com/maps/dir/?api=1&destination=111%20Front%20Street%2C%20Smyrna%2C%20TN%2037167";
   const waze =
@@ -577,21 +665,18 @@ function renderHoursSheet() {
     <aside class="sheet hours-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Hours">
       ${sheetControls()}
       <div class="sheet-kicker">Hours</div>
-      <div class="sheet-title">When we’re here</div>
+      <div class="sheet-title">Visit Janarty’s</div>
       <p class="story-body">${esc(HOURS_BLURB)}</p>
       <p class="hours-today">${esc(status.todayLine)}</p>
       ${scheduledHoursList(getScheduledHours(), chicagoDate(), formatClock)}
-      <div class="hours-visit-label">Call</div>
-      <div class="maps-list">
-        <a class="maps-row" href="tel:${esc(SHOP_PHONE_TEL)}">615-918-0085</a>
-      </div>
       <div class="hours-visit-label">Directions</div>
       <p class="hours-addr">111 Front Street, Smyrna</p>
       <div class="maps-list">
-        <a class="maps-row" href="${esc(apple)}" target="_blank" rel="noopener noreferrer">Apple Maps</a>
+        <a class="maps-row" href="${esc(apple)}" target="_blank" rel="noopener noreferrer">Directions in Apple Maps</a>
         <a class="maps-row" href="${esc(google)}" target="_blank" rel="noopener noreferrer">Google Maps</a>
         <a class="maps-row" href="${esc(waze)}" target="_blank" rel="noopener noreferrer">Waze</a>
       </div>
+      <p class="device-note">Shop phone · 615-918-0085</p>
     </aside>
   `;
 }
@@ -620,7 +705,11 @@ function renderMapsSheet() {
 
 function renderCase() {
   const state = getState();
-  const flavors = state.caseLoaded ? caseFlavors() : [];
+  const menu = currentMenu();
+  const flavors = menu.kind === "waiting" ? [] : caseFlavors();
+  const hits = flavors.filter(f => saved(f.id) && !availabilityFor(state, f.id).soldOut).length;
+  const choices = scoopChoices(state);
+  const accent = season();
   const fresh = justOutSwap();
   const freshId = fresh?.inId;
   const arrival = !ui.sheet && fresh && swapKey(fresh) !== seenSwap;
@@ -632,17 +721,20 @@ function renderCase() {
   const cards = flavors
     .map((f, i) => {
       const fresh = f.id === freshId;
+      const liked = saved(f.id);
+      const note = tastingNote(f);
+      const stock = availabilityFor(state, f.id);
       const chip = f.dairyFree
         ? `<span class="card-chip">Dairy-free</span>`
         : "";
       const badge = fresh ? `<span class="just-out">Just out</span>` : "";
-      return `<button class="card ${fresh ? "fresh" : ""} ${fresh && arrival ? "pop" : ""}" type="button" data-act="open-story" data-id="${esc(f.id)}" data-slot="${i}" aria-label="${esc(f.name)} — flavor story">
+      return `<button class="card ${fresh ? "fresh" : ""} ${fresh && arrival ? "pop" : ""}" type="button" data-act="open-story" data-id="${esc(f.id)}" data-slot="${i}" aria-label="${esc(recipeName(f))} — flavor story${liked ? ", favorite" : ""}${stock.soldOut ? ", " + flavorLocation(state, f) : [stock.runningLow && ", running low", stock.pintsAvailable && ", pints available"].filter(Boolean).join("")}">
         ${badge}
         <div class="card-top">
-          <span class="scoop" style="background: ${esc(f.scoopColor)}"></span>
+          <span class="scoop" style="background: ${esc(f.scoopColor)}">${liked ? icon("favorites") : ""}</span>
           <div class="card-name">${esc(f.name)}</div>
         </div>
-        <p class="card-note">${esc(f.note)}</p>
+        ${note ? `<p class="card-note">${esc(note)}</p>` : ""}
         ${chip}
         <span class="stock-badges">${availabilityChips(state, f.id)}</span>
       </button>`;
@@ -664,29 +756,24 @@ function renderCase() {
           <h1 class="nav-title">Janarty’s</h1>
           <div class="nav-tagline">Homemade Ice Cream</div>
         </div>
-        <div class="nav-aside">
-          <div class="nav-screen">What’s out</div>
-        </div>
+        <button type="button" class="visit-link" data-act="open-hours" data-id="visit">Visit us${icon("visit")}</button>
       </header>
-      <div class="case-meta">
-        <span data-updated>${esc(caseUpdateLabel(state))}</span>
-        <span class="connection" data-connection role="status"><span class="connection-dot" aria-hidden="true"></span><span data-connection-label></span></span>
-      </div>
-      <div class="status-row">
-        <button class="status-cell ${status.open ? "is-open" : "is-closed"}" type="button" data-act="open-hours" data-status-chip>
-          <span class="status-kicker"><span class="dot"></span>${esc(status.headline)}</span>
-          <span class="status-detail">${esc(status.sub)}</span>
+      <div class="shop-summary">
+        <button class="hours-summary ${status.open && getSyncStatus().live && navigator.onLine ? "is-open" : ""}" type="button" data-act="open-hours" data-status-chip>
+          <span class="dot"></span><span data-hours-summary>${esc(shopSummary(status))}</span>
         </button>
-        <div class="status-cell gf">
-          <span class="status-kicker">100% gluten free</span>
-          <span class="status-detail">Every scoop</span>
-        </div>
+        <span class="gluten-free">100% gluten free</span>
       </div>
+      ${menuBanner(menu)}
       <section class="shop-notice" data-shop-notice aria-label="Shop notice" hidden>
         <span class="shop-notice-label">From the shop</span><p role="status" aria-live="polite"></p>
       </section>
+      <div class="lineup-heading"><h2>${menuTitle(menu)}</h2>
+        ${flavors.length ? `<span>${menu.kind === "checked" && hits ? hits + (hits === 1 ? " favorite" : " favorites") : "8 pans"}</span>` : ""}
+      </div>
       <div class="case ${!caseIntroduced ? "case-enter" : ""}">${cards || `<p class="empty-cat" role="status">Current flavors haven’t loaded yet. Please reconnect to see what’s out.</p>`}</div>
       <span class="sr-only" role="status">${arrival ? `${esc(fresh.inName || flavorById(fresh.inId)?.name || "A new flavor")} just came out` : ""}</span>
+      ${choices.length ? `<button type="button" data-act="surprise" class="surprise">${icon("surprise")}Surprise me${accent ? `<span aria-hidden="true" class="season">${({winter:"❄︎", hearts:"♥", autumn:"❧"})[accent]}</span>` : ""}</button>` : ""}
       ${igCardHtml()}
       ${aboutButton()}
     </div>
@@ -699,11 +786,12 @@ function renderCase() {
 }
 
 function renderCustomerCollection() {
-  root.innerHTML = `<div class="screen collection-screen ${ui.view}-screen">${ui.view === "alerts" ? alertsHtml(getCustomer(), notificationStatus()) : libraryHtml(getState(), getCustomer(), ui)}${!customerStorageAvailable() ? '<p class="staff-message">Device storage is unavailable. Favorites will last until you close this app.</p>' : ""}${aboutButton()}</div>${customerNav(ui.view)}${ui.sheet === "story" ? renderStorySheet() : infoSheet()}`;
+  const following = [...new Set(getCustomer().favorites.map(id => preferredRecipe(getState(), id)))].map(flavorById).filter(f => f && !f.archived).map(recipeName);
+  root.innerHTML = `<div class="screen collection-screen ${ui.view}-screen">${ui.view === "alerts" ? alertsHtml(getCustomer(), notificationStatus(), following) : libraryHtml(getState(), getCustomer(), ui, currentMenu())}${!customerStorageAvailable() ? '<p class="staff-message">Device storage is unavailable. Favorites will last until you close this app.</p>' : ""}${aboutButton()}</div>${customerNav(ui.view)}${ui.sheet === "story" ? renderStorySheet() : infoSheet()}`;
 }
 
 function renderNoticePreview() {
-  return `<button class="veil" type="button" tabindex="-1" aria-hidden="true" data-act="close-sheet"></button><aside class="sheet notice-preview-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Preview shop notice">${sheetControls()}<div class="sheet-kicker">Preview</div><h2 class="sheet-title">From the shop</h2><p class="device-note">This banner appears above the freezer until midnight, shop time. People who choose shop announcements can also receive a push alert.</p><section class="shop-notice"><span class="shop-notice-label">From the shop</span><p>${esc(ui.notice.trim().slice(0, 100))}</p></section><button type="button" class="primary-btn" data-act="confirm-notice" ${ui.operationBusy ? "disabled" : ""}>${ui.operationBusy ? "Posting…" : "Post shop notice"}</button><button type="button" class="text-button" data-act="close-sheet">Keep editing</button>${ui.operationMessage ? `<p class="staff-message">${esc(ui.operationMessage)}</p>` : ""}</aside>`;
+  return `<button class="veil" type="button" tabindex="-1" aria-hidden="true" data-act="close-sheet"></button><aside class="sheet notice-preview-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Preview shop notice">${sheetControls()}<div class="sheet-kicker">Preview</div><h2 class="sheet-title">From the shop</h2><p class="device-note">This banner appears above the freezer until midnight, shop time. People who choose shop announcements can also receive a push alert.</p><section class="shop-notice"><span class="shop-notice-label">From the shop</span><p>${esc((ui.closingNotice || ui.notice).trim().slice(0, 100))}</p></section><button type="button" class="primary-btn" data-act="confirm-notice" ${ui.operationBusy ? "disabled" : ""}>${ui.operationBusy ? "Posting…" : "Post shop notice"}</button><button type="button" class="text-button" data-act="close-sheet">${ui.closingNotice ? "Skip announcement" : "Keep editing"}</button>${ui.operationMessage ? `<p class="staff-message">${esc(ui.operationMessage)}</p>` : ""}</aside>`;
 }
 
 function renderLogin() {
@@ -766,7 +854,7 @@ function renderSwapSheet() {
     .filter((f) => !f.archived && !inCase.has(f.id))
     .map(
       (f) =>
-        `<button class="fav ${ui.pickId === f.id ? "on" : ""}" type="button" data-act="pick" data-id="${esc(f.id)}">${esc(f.name)}</button>`
+        `<button class="fav ${ui.pickId === f.id ? "on" : ""}" type="button" data-act="pick" data-id="${esc(f.id)}">${esc(recipeName(f))}</button>`
     )
     .join("");
 
@@ -784,7 +872,7 @@ function renderSwapSheet() {
     })
     .join("");
 
-  const pickName = ui.pickId ? flavorById(ui.pickId)?.name : "";
+  const pickName = flavorById(ui.pickId) ? recipeName(flavorById(ui.pickId)) : "";
   const disabled = ui.pickId && !ui.operationBusy ? "" : "disabled";
   const stock = availabilityFor(getState(), current.id);
 
@@ -792,24 +880,26 @@ function renderSwapSheet() {
     <button class="veil" type="button" tabindex="-1" aria-hidden="true" data-act="close-sheet" aria-label="Close"></button>
     <aside class="sheet swap-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Replace flavor">
       ${sheetControls()}
-      <div class="sheet-kicker">Pan ${slot + 1}</div>
-      <div class="sheet-title">Replace ${esc(current.name)}</div>
-      <fieldset class="stock-controls" ${ui.operationBusy ? "disabled" : ""}><legend>Pan availability</legend><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="soldOut" ${stock.soldOut ? "checked" : ""}/>Sold out / empty pan</label><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="pintsAvailable" ${stock.pintsAvailable ? "checked" : ""}/>Pints available</label><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="runningLow" ${stock.runningLow ? "checked" : ""} ${stock.soldOut ? "disabled" : ""}/>Running low</label><p>Sold out stays on until you uncheck it after restocking or swap in another flavor. Pints and running low reset at midnight.</p></fieldset>
-      ${ui.operationMessage ? `<p class="staff-message">${esc(ui.operationMessage)}</p>` : ""}
-      <label class="search">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="7" cy="7" r="4.4" stroke="#8A7C76" stroke-width="1.6"/>
-          <path d="M10.4 10.4 L13.4 13.4" stroke="#8A7C76" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-        <input type="search" placeholder="Search flavors" value="${esc(ui.search)}" data-act="search" />
-      </label>
-      ${favHtml ? `<div class="fav-label">Favorites</div><div class="favs">${favHtml}</div>` : ""}
-      <div class="catalog">${rows || `<p class="empty-cat">No flavors match. Add one below.</p>`}</div>
+      <div class="swap-scroll">
+        <div class="sheet-kicker">Pan ${slot + 1}</div>
+        <div class="sheet-title">Replace ${esc(recipeName(current))}</div>
+        <fieldset class="stock-controls" ${ui.operationBusy ? "disabled" : ""}><legend>Pan availability</legend><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="soldOut" ${stock.soldOut ? "checked" : ""}/>Sold out / empty pan</label><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="pintsAvailable" ${stock.pintsAvailable ? "checked" : ""}/>Pints available</label><label><input type="checkbox" data-act="stock-toggle" data-id="${esc(current.id)}" data-key="runningLow" ${stock.runningLow ? "checked" : ""} ${stock.soldOut ? "disabled" : ""}/>Running low</label><p>Sold out stays on until you uncheck it after restocking or swap in another flavor. Pints and running low reset at midnight.</p></fieldset>
+        ${ui.operationMessage ? `<p class="staff-message">${esc(ui.operationMessage)}</p>` : ""}
+        <label class="search">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.4" stroke="#8A7C76" stroke-width="1.6"/>
+            <path d="M10.4 10.4 L13.4 13.4" stroke="#8A7C76" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <input type="search" placeholder="Search flavors" value="${esc(ui.search)}" data-act="search" />
+        </label>
+        ${favHtml ? `<div class="fav-label">Favorites</div><div class="favs">${favHtml}</div>` : ""}
+        <div class="catalog">${rows || `<p class="empty-cat">No flavors match. Add one below.</p>`}</div>
+      </div>
       <div class="sheet-footer">
         <button class="swap-btn" type="button" data-act="do-swap" ${disabled}>
           ${ui.operationBusy ? "Saving…" : pickName ? `Swap in ${esc(pickName)}` : "Swap pan"}
         </button>
-        <div class="swap-sub">The new flavor appears with a Just out badge</div>
+        <div class="swap-sub">The freezer updates when you tap Swap</div>
       </div>
     </aside>
   `;
@@ -856,6 +946,20 @@ function renderAddSheet() {
   `;
 }
 
+function confirmationSheet() {
+  const state = getState();
+  const changed = JSON.stringify(lineupReview(state)) !== JSON.stringify(ui.reviewed);
+  const checked = checkedAt(state);
+  return `<button class="veil" type="button" tabindex="-1" aria-hidden="true" data-act="close-sheet"></button>
+    <aside class="sheet check-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Check the lineup">
+      ${sheetControls()}<h2 class="sheet-title">Check all eight pans</h2>
+      <p>Compare these with the freezer. If anything is different, close this list and edit the pan first.</p>
+      <ol>${caseFlavors().map(f => `<li>${esc(recipeName(f))} ${availabilityChips(state, f.id)}</li>`).join("")}</ol>
+      ${checked || changed || ui.operationMessage ? `<p class="staff-message" role="status">${checked ? "This lineup was already checked today." : changed ? "The lineup changed. Close and review it again." : esc(ui.operationMessage)}</p>` : ""}
+      <button type="button" class="primary-btn" data-act="confirm-lineup" ${checked || changed || !ui.reviewed || ui.operationBusy || !getSyncStatus().live ? "disabled" : ""}>${ui.operationBusy ? "Saving…" : "Confirm today’s lineup"}</button>
+    </aside>`;
+}
+
 function renderManager() {
   const pans = caseFlavors()
     .map((f, i) => {
@@ -866,7 +970,7 @@ function renderManager() {
         ${tag}
         <div class="pan-num">Pan ${i + 1}</div>
         <span class="pan-scoop" style="background: ${esc(f.scoopColor)}"></span>
-        <div class="pan-name">${esc(f.name)}</div>
+        <div class="pan-name">${esc(recipeName(f))}</div>
         <div class="pan-stock">${[availabilityFor(getState(), f.id).soldOut && "Sold out", availabilityFor(getState(), f.id).pintsAvailable && "Pints", availabilityFor(getState(), f.id).runningLow && "Low"].filter(Boolean).join(" · ")}</div>
       </button>`;
     })
@@ -879,6 +983,7 @@ function renderManager() {
   if (ui.sheet === "catalog") sheet = catalogSheet(getState(), ui, sheetControls());
   if (ui.sheet === "edit" && ui.edit) sheet = editSheet(getState(), ui, sheetControls());
   if (ui.sheet === "notice-preview") sheet = renderNoticePreview();
+  if (ui.sheet === "check") sheet = confirmationSheet();
 
   root.innerHTML = `
     <div class="screen manager-screen">
@@ -888,8 +993,11 @@ function renderManager() {
           <div class="nav-kicker">Staff</div>
           <h1 class="nav-title lg">The case</h1>
         </div>
-        <button class="nav-case" type="button" data-act="go-case">Case</button>
+        <button class="nav-case lock-case" type="button" data-act="lock-case">Lock &amp; return to freezer</button>
       </header>
+      <div class="daily-review">
+        ${checkedAt(getState()) && getSyncStatus().live ? `<span>${icon("check")} ${esc(currentMenu().label)}</span>` : `<button type="button" class="ghost-btn" data-act="review-lineup" ${!getSyncStatus().live || !lineupReview(getState()) ? "disabled" : ""}>${getSyncStatus().live ? "Check today’s lineup" : "Reconnect to confirm lineup"}</button>`}
+      </div>
       <p class="hint">Tap a pan to swap it or mark it sold out. New flavors get a Just out badge.</p>
       ${getSyncStatus().writeError && !ui.operationBusy ? `<p class="sync-warn">${esc(staffWriteErrorMessage(getSyncStatus().writeError))}</p>` : ""}
       <div class="pans">${pans}</div>
@@ -911,7 +1019,9 @@ function renderManager() {
             <span>Closing at</span>
             <input class="hours-close-time" type="time" data-act="hours-close-at" value="${esc(closeAtValue())}" aria-label="Closing time" />
           </label>
+          <button class="hours-btn save-hours" type="button" data-act="save-hours" ${ui.closingDraft ? "" : "disabled"}>Save hours</button>
         </div>
+        ${ui.closingDraft && ui.operationMessage ? `<p class="staff-message" role="status">${esc(ui.operationMessage)}</p>` : ""}
         <button class="ghost-btn" type="button" data-act="open-schedule">Plan special hours</button>
       </section>
       <section class="ig-mgr notice-mgr" aria-label="Tell customers">
@@ -973,7 +1083,9 @@ function render() {
   const focus = document.activeElement;
   const nextSheet = ui.sheet ? `${ui.sheet}:${ui.storyId || (ui.sheet === "edit" ? ui.edit?.id : ui.selectedPan) || ""}` : "";
   const sameView = renderedView === ui.view;
-  const scrollTop = sameView ? root.querySelector(".screen")?.scrollTop || 0 : 0;
+  const scrollTop = sameView ? root.querySelector(".screen")?.scrollTop || 0 : tabHistory.get(ui.view)?.top || 0;
+  const catalogScroll = nextSheet && nextSheet === renderedSheet ? root.querySelector(".catalog")?.scrollTop || 0 : 0;
+  const swapScroll = nextSheet === renderedSheet ? root.querySelector(".swap-scroll")?.scrollTop || 0 : 0;
   const sheetScroll = nextSheet === renderedSheet ? root.querySelector(".sheet")?.scrollTop || 0 : 0;
   const focusedControl = focus?.closest?.("[data-act]");
   const focusKey = focusedControl ? { act: focusedControl.dataset.act, id: focusedControl.dataset.id, slot: focusedControl.dataset.slot, label: focusedControl.getAttribute("aria-label") } : null;
@@ -1021,6 +1133,10 @@ function render() {
   const sheet = root.querySelector(".sheet");
   if (sheet) {
     sheet.scrollTop = sheetScroll;
+    const swap = sheet.querySelector(".swap-scroll");
+    if (swap) swap.scrollTop = swapScroll;
+    const catalog = sheet.querySelector(".catalog");
+    if (catalog && catalogScroll) catalog.scrollTop = catalogScroll;
     if (nextSheet === renderedSheet) sheet.classList.add("settled");
   }
   const focusControl = (key, container = root) => {
@@ -1042,6 +1158,7 @@ function render() {
   renderedSheet = nextSheet;
   renderedData = JSON.stringify(getState());
   renderedDay = chicagoDate();
+  renderedMenu = currentMenu().kind;
   if (!readyAnnounced) {
     readyAnnounced = true;
     window.dispatchEvent(new Event("janartys-ready"));
@@ -1185,12 +1302,37 @@ root.addEventListener("click", async (e) => {
     render(); return;
   }
   if (act === "customer-tab") { goCustomer(t.dataset.id); return; }
-  if (act === "favorite") { toggleFavorite(t.dataset.id); void tapFeedback(); return; }
+  if (act === "favorite") {
+    const id = t.dataset.id;
+    toggleFavorite(id, recipeIds(getState(), id));
+    if (saved(id)) [...root.querySelectorAll(".favorite-button")].find(el => el.dataset.id === id)?.classList.add("hearted");
+    void tapFeedback(); return;
+  }
+  if (act === "surprise") { surprise(); return; }
+  if (act === "share-flavor") { await shareFlavor(); return; }
+  if (act === "review-lineup") {
+    if (ui.view !== "manager" || !getSyncStatus().live || checkedAt(getState())) return;
+    ui.reviewed = lineupReview(getState());
+    if (!ui.reviewed) return;
+    sheetOpener = { act }; ui.operationMessage = ""; ui.sheet = "check"; render(); return;
+  }
+  if (act === "confirm-lineup") {
+    if (ui.sheet !== "check" || !ui.reviewed || !getSyncStatus().live || checkedAt(getState())) return;
+    const review = ui.reviewed;
+    await staffOperation(() => confirmLineup(review), () => {
+      ui.reviewed = null; ui.sheet = null;
+      showToast("manager", "Lineup confirmed", "All eight pans checked today.");
+    });
+    return;
+  }
+  if (act === "lock-case") { await signOutToUnlock("Signed out.", true); return; }
+  if (act === "save-hours") { await applyClosingAt(); return; }
   if (act === "filter-case") { ui.inCaseOnly = !ui.inCaseOnly; render(); return; }
   if (act === "filter-dairy") { ui.dairyFreeOnly = !ui.dairyFreeOnly; render(); return; }
   if (act === "clear-filters") { ui.librarySearch = ""; ui.inCaseOnly = false; ui.dairyFreeOnly = false; render(); return; }
   if (act === "flavor-alerts") {
-    if (!getCustomer().favorites.includes(t.dataset.id)) toggleFavorite(t.dataset.id);
+    if (!notificationStatus().available) return;
+    if (!saved(t.dataset.id)) toggleFavorite(t.dataset.id);
     setAlertPreference("favorites", true); goCustomer("alerts"); return;
   }
   if (act === "enable-alerts") { await enableNotifications(); return; }
@@ -1201,10 +1343,11 @@ root.addEventListener("click", async (e) => {
     return;
   }
   if (act === "confirm-notice") {
-    const message = ui.notice;
+    const message = ui.closingNotice || ui.notice;
     await staffOperation(() => sendNotice(message), async notice => {
       if (!notice) return;
-      ui.notice = ""; ui.sheet = null; ui.lastSeenNoticeAt = notice.at;
+      if (!ui.closingNotice) ui.notice = "";
+      ui.closingNotice = ""; ui.sheet = null; ui.lastSeenNoticeAt = notice.at;
       onNoticeSuccess(notice);
       ui.operationMessage = await publishShopEvent({ kind: "announcement", id: notice.id, at: notice.at, message: notice.message });
     });
@@ -1277,6 +1420,7 @@ root.addEventListener("click", async (e) => {
     render();
     return;
   }
+  if (["hours-normal", "hours-closed", "hours-open", "open-schedule"].includes(act)) ui.closingDraft = null;
   if (act === "hours-normal") {
     await staffOperation(clearHoursOverride, () => { ui.operationMessage = "Normal hours restored."; });
     return;
@@ -1422,7 +1566,12 @@ root.addEventListener("change", async (e) => {
   const t = e.target;
   const act = t.getAttribute && t.getAttribute("data-act");
   if (act === "schedule-date") { ui.schedule = scheduleDraft(t.value); ui.operationMessage = ""; render(); }
-  if (act === "hours-close-at") await applyClosingAt(t.value);
+  if (act === "hours-close-at") {
+    ui.closingDraft = { value: t.value, date: chicagoDate(), hours: normalizeException(getHoursOverride()) };
+    ui.operationMessage = "";
+    const save = root.querySelector('[data-act="save-hours"]');
+    if (save) save.disabled = ui.operationBusy;
+  }
   if (act === "alert-preference") setAlertPreference(t.dataset.id, t.checked);
   if (act === "stock-toggle") {
     const id = t.dataset.id, key = t.dataset.key, checked = t.checked;
@@ -1505,10 +1654,14 @@ root.addEventListener("keydown", (e) => {
 
 root.addEventListener("error", (event) => {
   const automatic = instagramFeed.current();
-  if (!automatic || !event.target?.hasAttribute?.("data-ig-photo")
-      || event.target.src !== automatic.imageUrl
+  if (!event.target?.hasAttribute?.("data-ig-photo")) return;
+  if (!automatic || event.target.src !== automatic.imageUrl
       || featuredInstagram(getInstagram(), automatic) !== automatic
-      || failedInstagramImage === automatic.imageUrl) return;
+      || failedInstagramImage === automatic.imageUrl) {
+    // A local brand mark keeps a missing manual photo from leaving a broken image.
+    event.target.replaceWith(Object.assign(document.createElement("span"), { className: "nav-mark" }));
+    return;
+  }
   // Instagram CDN links can expire before the next sync; fall back as a whole
   // card so a default image never appears beside an unrelated post's caption.
   failedInstagramImage = automatic.imageUrl;
@@ -1518,11 +1671,11 @@ root.addEventListener("error", (event) => {
 
 subscribe(() => {
   if (location.hash.startsWith("#/flavor/") && ui.storyId && flavorById(ui.storyId)) ui.sheet = "story";
-  if (ui.view === "case" && JSON.stringify(getState()) === renderedData) refreshCaseInfo();
+  if (ui.view === "case" && currentMenu().kind === renderedMenu && JSON.stringify(getState()) === renderedData) refreshCaseInfo();
   else render();
 });
 subscribeCustomer(() => { if (isCustomerView()) render(); });
-subscribeNotifications(() => { if (ui.view === "alerts") render(); });
+subscribeNotifications(() => { if (ui.view === "alerts" || ui.sheet === "story") render(); });
 
 window.addEventListener("janartys-remote-swap", (e) => {
   const swap = e.detail;
@@ -1557,18 +1710,9 @@ window.addEventListener("hashchange", () => {
 });
 
 setInterval(() => {
-  if (renderedDay !== chicagoDate()) render();
+  if (renderedDay !== chicagoDate() || renderedMenu !== currentMenu().kind) render();
   if (ui.view === "case") {
     refreshCaseInfo();
-    const chip = root.querySelector("[data-status-chip]");
-    if (chip) {
-      const status = getShopStatus();
-      chip.className = `status-cell ${status.open ? "is-open" : "is-closed"}`;
-      const kicker = chip.querySelector(".status-kicker");
-      const detail = chip.querySelector(".status-detail");
-      if (kicker) kicker.innerHTML = `<span class="dot"></span>${esc(status.headline)}`;
-      if (detail) detail.textContent = status.sub;
-    }
     const showing = root.querySelector(".just-out");
     if (showing && !justOutSwap()) render();
   }
@@ -1583,9 +1727,10 @@ setupStaffIdleTimeout({
 
 setupSheetInteractions(root, dismissSheet);
 setupCustomerSwipes(root, () => ui.view, goCustomer);
-window.addEventListener("online", refreshCaseInfo);
-window.addEventListener("offline", refreshCaseInfo);
+
 for (const event of ["online", "offline"]) window.addEventListener(event, () => {
+  if (isCustomerView() && renderedMenu !== currentMenu().kind) render();
+  else if (isCustomerView()) refreshCaseInfo();
   if (ui.operationBusy && ui.view === "manager") {
     ui.operationMessage = pendingSaveMessage();
     render();
@@ -1595,7 +1740,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     if (ui.view === "manager" && isStaffSignedIn()) void instagramConnection.refresh();
     void instagramFeed.refresh();
-    if (renderedDay !== chicagoDate()) render();
+    if (renderedDay !== chicagoDate() || renderedMenu !== currentMenu().kind) render();
     refreshCaseInfo();
     if (ui.view === "case" && root.querySelector(".just-out") && !justOutSwap()) render();
   }
@@ -1619,19 +1764,6 @@ whenAuthReady().then(() => {
   }
 });
 
-function setupNativeStatusBar() {
-  if (typeof window === "undefined" || !window.Capacitor) return;
-  import("@capacitor/status-bar")
-    .then(({ StatusBar, Style }) => {
-      const overlay = true;
-      return Promise.all([
-        StatusBar.setStyle({ style: Style.Dark }),
-        StatusBar.setOverlaysWebView({ overlay }),
-      ]).catch(() => {});
-    })
-    .catch(() => {});
-}
-setupNativeStatusBar();
 if (Capacitor.isNativePlatform()) {
   void Browser.addListener("browserFinished", () => {
     if (ui.view === "manager" && isStaffSignedIn()) void instagramConnection.refresh();

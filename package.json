@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -17,6 +19,9 @@
     "test:rules": "firebase emulators:exec --only firestore --project demo-janartys-rules \"node --test test/firestore-rules.test.js\"",
     "ios:enable-push": "node scripts/enable-ios-push.mjs",
     "test:ui": "node --test test/ui.test.js"
+  },
+  "overrides": {
+    "@firebase/firestore": { "@grpc/grpc-js": "1.14.7" }
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.1",
@@ -32,8 +37,11 @@
     "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.5.1",
     "@capacitor/haptics": "^8.0.2",
+    "@capacitor/share": "8.0.3",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.3",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/montserrat": "5.3.1",
     "firebase": "^12.18.0"
   }
 }

@@ -25,6 +25,17 @@ const ACTIVITY_EVENTS = [
 export function setupStaffIdleTimeout({ isManagerActive, onTimeout }) {
   let timer = null;
   let wasActive = false;
+  let deadline = 0;
+  async function expire() {
+    if (!isManagerActive() || !isStaffSignedIn() || !deadline) return;
+    clearTimer();
+    deadline = 0;
+    try { await onTimeout(); } finally { arm(); }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && deadline && Date.now() >= deadline) void expire();
+  });
 
   function clearTimer() {
     if (timer != null) {
@@ -37,24 +48,16 @@ export function setupStaffIdleTimeout({ isManagerActive, onTimeout }) {
     clearTimer();
     if (!isManagerActive() || !isStaffSignedIn()) {
       wasActive = false;
+      deadline = 0;
       return;
     }
     wasActive = true;
-    timer = setTimeout(() => {
-      void (async () => {
-        if (!isManagerActive() || !isStaffSignedIn()) return;
-        clearTimer();
-        try {
-          await onTimeout();
-        } finally {
-          // If sign-out failed, retry after another idle period, not every second.
-          arm();
-        }
-      })();
-    }, STAFF_IDLE_MS);
+    deadline = Date.now() + STAFF_IDLE_MS;
+    timer = setTimeout(expire, STAFF_IDLE_MS);
   }
 
   function onActivity() {
+    if (deadline && Date.now() >= deadline && isManagerActive()) { void expire(); return; }
     // Reset wasActive on the unlock form so a rapid re-login rearms the timer.
     arm();
   }

@@ -239,6 +239,51 @@ async function checkManagerSpacing(page, label) {
 }
 
 for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) {
+  test(`${engine}: freezer, filters, sharing and staff preview stay local`, { timeout: 90000 }, async () => {
+    const server = await createServer({ server: { host: "127.0.0.1", port: 0 } });
+    let browser;
+    try {
+      await server.listen();
+      browser = await engines[engine].launch({ executablePath: process.env[`UI_${engine.toUpperCase()}_EXECUTABLE`] || undefined });
+      const page = await browser.newPage({ viewport: { width: 393, height: 852 }, reducedMotion: "reduce" });
+      await isolate(page);
+      await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: async data => { window.shared = data; } }));
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`); await ready(page);
+      const action = id => page.locator(`[data-act="${id}"]`).first();
+      const tab = name => page.getByRole("button", { name, exact: true }).click();
+      const noCalls = async () => assert.equal(await page.locator('a[href^="tel:"]').count(), 0);
+      await noCalls();
+      await page.locator(".ig-card-photo > .nav-mark").waitFor({ state: "attached" });
+      await tab("Visit us"); await noCalls(); await close(page);
+      await action("surprise").click();
+      await page.locator(".story-sheet").waitFor(); await noCalls();
+      assert.equal(await action("flavor-alerts").count(), 0);
+      await action("share-flavor").click();
+      assert.match(await page.evaluate(() => window.shared.url), /#\/flavor\//);
+      await close(page);
+      await tab("Flavors");
+      const search = page.getByRole("searchbox");
+      await search.fill("Roasted");
+      await action("filter-dairy").click(); await noCalls();
+      const top = await page.locator(".screen").evaluate(el => el.scrollTop = 350);
+      await tab("Favorites"); await noCalls();
+      assert.equal(await search.inputValue(), "");
+      await tab("Flavors");
+      assert.equal(await search.inputValue(), "Roasted");
+      assert.equal(await action("filter-dairy").getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(".screen").evaluate(el => el.scrollTop), top);
+      await tab("Alerts");
+      assert.equal(await action("enable-alerts").count(), 0);
+      await page.evaluate(() => location.hash = "/staff");
+      await action("review-lineup").click();
+      assert.equal(await page.locator(".check-sheet li").count(), 8);
+      await close(page);
+      await action("lock-case").click();
+      await page.locator(".case-screen").waitFor();
+      assert.equal(await page.evaluate(() => window.uiWrites), 0);
+    } finally { await browser?.close(); await server.close(); }
+  });
+
   test(`${engine}: mobile readability, touch targets, contrast and text reflow`, { timeout: 180000 }, async () => {
     const server = await createServer({ server: { host: "127.0.0.1", port: 0 } });
     let browser;
@@ -385,6 +430,7 @@ for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) 
             const nav = await page.locator('.customer-nav').evaluate(el => ({ bottom: el.getBoundingClientRect().bottom, padding: parseFloat(getComputedStyle(el).paddingBottom) }));
             assert.equal(nav.bottom, height);
             assert.equal(nav.padding, bottom + (tablet ? 10 : 5), `${label}: home indicator clearance counted once`);
+            await page.locator('.screen').evaluate(el => { el.scrollTop = 0; });
             for (const tab of ['Flavors', 'Favorites', 'Alerts', 'Freezer']) {
               await page.getByRole('button', { name: tab, exact: true }).click();
               await header(tab);
@@ -593,7 +639,7 @@ for (const engine of (process.env.UI_BROWSERS || "chromium,webkit").split(",")) 
           await touchStroke(page, engine, header, 130); await expectView('library');
           await touchStroke(page, engine, header, 130); await expectView('case');
           await touchStroke(page, engine, page.locator('.nav.brand'), 130); assert.equal(await current(), 'case', 'no wrapping before Freezer');
-          await touchStroke(page, engine, page.locator('.nav.brand'), -130); await expectView('library');
+          await touchStroke(page, engine, page.locator('.nav.brand .nav-title'), -130); await expectView('library');
           for (const [dx,dy,options] of [[30,0,{}],[-100,130,{}],[-130,0,{cancel:true}],[-130,0,{secondary:true}],[-130,0,{x:width-5}]]) {
             await touchStroke(page, engine, header, dx, dy, options);
             assert.equal(await current(), 'library', 'short, vertical/diagonal, cancelled, multi-touch, and edge gestures do not navigate');

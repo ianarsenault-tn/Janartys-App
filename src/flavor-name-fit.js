@@ -19,7 +19,7 @@ export function fitFlavorNames(root) {
     const base = parseFloat(style.fontSize);
     const spacing = parseFloat(style.letterSpacing) || 0;
     context.font = `${style.fontWeight} ${base}px ${style.fontFamily}`;
-    const words = title.textContent.toLocaleUpperCase("en-US").split(/\s+/).filter(Boolean);
+    const words = title.textContent.split(/\s+/).filter(Boolean);
     const longest = Math.max(1, ...words.map(word => context.measureText(word).width + word.length * spacing));
     if (longest > title.clientWidth) header.classList.add("wide-name");
   }

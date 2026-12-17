@@ -43,7 +43,7 @@ function storage(initial = {}) {
 // Execute the real ES modules and event handlers. Only external services,
 // layout/focus APIs, and the clock are substituted; no production source rewrite
 // or live Firebase initialization is involved.
-export async function managerHarness({ remote = fixture(), cache, signedIn = true, app = true, instagramUrl = "", instagramConnectUrl = "", fetchFeed = async () => { throw new Error("No live network in tests"); } } = {}) {
+export async function managerHarness({ remote = fixture(), cache, signedIn = true, app = true, messaging = null, instagramUrl = "", instagramConnectUrl = "", fetchFeed = async () => { throw new Error("No live network in tests"); } } = {}) {
   const root = {
     ...events(), innerHTML: "", querySelector: () => null, querySelectorAll: () => [],
     classList: { toggle() {}, add() {}, remove() {} },
@@ -100,7 +100,12 @@ export async function managerHarness({ remote = fixture(), cache, signedIn = tru
   };
   const noop = () => {};
   const stubs = {
-    "@capacitor/core": { Capacitor: { isNativePlatform: () => false } },
+    "@capacitor/core": { Capacitor: {
+      isNativePlatform: () => false, getPlatform: () => messaging ? "ios" : "web",
+      isPluginAvailable: name => name === "FirebaseMessaging" && !!messaging,
+    } },
+    "@capacitor-firebase/messaging": { FirebaseMessaging: messaging },
+    "push-config.js": { PUSH_RELAY_URL: "https://relay.example" },
     "@capacitor/browser": { Browser: {} },
     "instagram-config.js": { INSTAGRAM_FEED_URL: instagramUrl, INSTAGRAM_CONNECT_URL: instagramConnectUrl },
     "firebase/firestore": firestore,
@@ -126,6 +131,7 @@ export async function managerHarness({ remote = fixture(), cache, signedIn = tru
       publishShopEvent: async event => { backend.published.push(copy(event)); return "Saved. Push is not enabled."; },
     },
   };
+  if (messaging) delete stubs["notifications.js"];
   const context = createContext({
     window, document, localStorage, sessionStorage, location, navigator,
     history: { replaceState: (_state, _title, hash) => { location.hash = hash; } },
@@ -144,7 +150,16 @@ export async function managerHarness({ remote = fixture(), cache, signedIn = tru
     const stub = identifier.endsWith(".css") ? {} : stubs[key];
     const module = stub
       ? new SyntheticModule(Object.keys(stub), function () { for (const [name, value] of Object.entries(stub)) this.setExport(name, value); }, { context, identifier })
-      : new SourceTextModule(await readFile(new URL(identifier), "utf8"), { context, identifier });
+      : new SourceTextModule(await readFile(new URL(identifier), "utf8"), {
+          context, identifier,
+          importModuleDynamically: async specifier => {
+            if (specifier !== "@capacitor-firebase/messaging" || !messaging) throw new Error("Unexpected dynamic import");
+            const plugin = await moduleFor(specifier);
+            if (plugin.status === "unlinked") await plugin.link(linker);
+            if (plugin.status === "linked") await plugin.evaluate();
+            return plugin;
+          },
+        });
     modules.set(identifier, module);
     return module;
   }

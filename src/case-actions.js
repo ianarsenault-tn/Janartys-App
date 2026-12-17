@@ -1,3 +1,4 @@
+import { recipeName } from "./flavor-copy.js";
 import { SHOP_TZ } from "./data.js";
 export const UNDO_MS = 5 * 60 * 1000;
 const day = at => new Intl.DateTimeFormat("en-CA", { timeZone: SHOP_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
@@ -42,7 +43,7 @@ export function swapPatch(state, slot, inId, expectedOutId, id, now = Date.now()
   const availability = { ...state.availability };
   for (const flavorId of [inId, expectedOutId]) if (isStock(availability[flavorId])) availability[flavorId] = { ...availability[flavorId], runningLow: false, soldOut: false };
   defaultActiveStock(availability, caseIds);
-  return { caseIds, availability, updatedAt: now, caseUpdatedAt: now, lastSwap: { id, kind: "swap", slot, outId: outgoing.id, inId, outName: outgoing.name, inName: incoming.name, at: now, previousOutAvailability: stockSnapshot(state.availability?.[outgoing.id]) } };
+  return { caseIds, availability, updatedAt: now, caseUpdatedAt: now, lastSwap: { id, kind: "swap", slot, outId: outgoing.id, inId, outName: recipeName(outgoing), inName: recipeName(incoming), at: now, previousOutAvailability: stockSnapshot(state.availability?.[outgoing.id]) } };
 }
 
 export function undoPatch(state, expectedId, now = Date.now()) {
