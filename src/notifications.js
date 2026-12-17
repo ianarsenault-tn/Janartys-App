@@ -96,14 +96,27 @@ export async function initializeNotifications() {
     if (getCustomer().enabled || transport.token) await synchronize();
   } catch { update({ active: false, message: "Notification setup is unavailable. Your preferences are saved." }); }
 }
-async function checkDelivery() {
-  const available = await relayReady().catch(() => false);
-  update({ available, active: false, message: available ? "Choose your alerts, then tap Notify me." : "Preferences save automatically. Delivery is unavailable." });
+let checkingDelivery;
+function checkDelivery() {
+  if (!checkingDelivery) {
+    checkingDelivery = relayReady().catch(() => false).then(available => {
+      update({ available, active: false, message: available ? "Choose your alerts, then tap Notify me." : "Preferences save automatically. Delivery is unavailable." });
+    }).finally(() => { checkingDelivery = null; });
+  }
+  return checkingDelivery;
+}
+
+async function resumeDelivery() {
+  if (!native || state.busy) return;
+  if (!state.available) await checkDelivery();
+  if (getCustomer().enabled || transport.token) scheduleSync();
 }
 function scheduleSync() { clearTimeout(timer); timer = setTimeout(() => { void synchronize(); }, 250); }
 subscribeCustomer(() => { if (native && !state.busy && (getCustomer().enabled || transport.token)) scheduleSync(); });
-window.addEventListener("online", () => { if (native) { void checkDelivery().then(() => { if (getCustomer().enabled || transport.token) scheduleSync(); }); } });
-document.addEventListener("visibilitychange", () => { if (native && document.visibilityState === "visible" && (getCustomer().enabled || transport.token)) scheduleSync(); });
+window.addEventListener("online", resumeDelivery);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") return resumeDelivery();
+});
 
 export async function publishShopEvent(event) {
   if (!PUSH_RELAY_URL) return "The case is saved. Push alerts are awaiting setup.";

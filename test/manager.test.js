@@ -618,3 +618,43 @@ test("a stale closing-time draft cannot overwrite a new opening time", async () 
   assert.equal(h.backend.writes.length, 0);
   assert.match(h.root.innerHTML, /hours changed/i);
 });
+
+test("legacy pan defaults match the reviewed recipe without a catalog backfill", async () => {
+  const remote = fixture();
+  const pan = remote.catalog.find(f => f.id === "okinawa-sweet-potato");
+  delete pan.name; delete pan.dairyFree;
+  remote.catalog = remote.catalog.filter(f => f.id !== remote.caseIds[0]);
+  const h = await managerHarness({ remote });
+  await h.click("review-lineup");
+  assert.match(h.root.innerHTML, /Okinawa Sweet Potato · Dairy-free/);
+  await h.click("confirm-lineup");
+  assert.match(h.root.innerHTML, /Checked today/);
+  assert.equal(h.backend.writes.length, 1);
+  assert.deepEqual(h.backend.remote.catalog, remote.catalog);
+  assert.equal("catalog" in h.backend.writes[0], false);
+});
+
+test("a transient push setup failure recovers on foreground without a permission prompt", async () => {
+  let requests = 0, prompts = 0;
+  const h = await managerHarness({
+    app: false, messaging: { addListener: async () => {}, requestPermissions: async () => { prompts++; } },
+    fetchFeed: async url => {
+      assert.equal(url, "https://relay.example/health");
+      if (++requests === 1) throw new Error("Temporary connection failure");
+      return Response.json({ ready: true });
+    },
+  });
+  const notifications = await h.load("notifications.js");
+  await notifications.initializeNotifications();
+  assert.equal(notifications.notificationStatus().available, false);
+  h.document.visibilityState = "hidden";
+  await h.document.fire("visibilitychange");
+  assert.equal(requests, 1);
+  h.document.visibilityState = "visible";
+  await h.document.fire("visibilitychange");
+  assert.equal(notifications.notificationStatus().available, true);
+  await h.document.fire("visibilitychange");
+  assert.equal(requests, 2);
+  assert.equal(prompts, 0);
+  assert.equal(h.backend.writes.length, 0);
+});

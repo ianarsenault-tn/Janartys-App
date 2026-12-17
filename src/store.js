@@ -417,7 +417,12 @@ export function getShopStatus(nowDate = new Date()) {
 }
 
 export async function confirmLineup(reviewed) {
-  return changeLive(current => confirmationPatch(current, reviewed));
+  return changeLive(current => {
+    // Compare the same legacy defaults that staff just saw, without writing
+    // any of those defaults back to the shop's catalog.
+    const { catalog } = mergeSeedCatalog(current.catalog.map(hydrateFlavor));
+    return confirmationPatch({ ...current, catalog }, reviewed);
+  });
 }
 
 export async function setHoursOverride(override, expected) {
