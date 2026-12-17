@@ -1,0 +1,28 @@
+name: iOS simulator build
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["ios/**", "capacitor.config.json", "package*.json", ".github/workflows/ios-checks.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run cap:sync
+      - name: Compile app and embedded widget without signing
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO build
+          test -d "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/PlugIns/FreezerWidget.appex"

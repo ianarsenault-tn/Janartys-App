@@ -57,3 +57,57 @@ test("availability expires at shop midnight and running-low applies only to curr
   assert.equal(availabilityFor(base(), "f8", now).runningLow, false);
   assert.deepEqual(availabilityFor(base(), "f0", Date.parse("2026-09-16T05:00:00Z")), { pintsAvailable: false, runningLow: false, soldOut: false });
 });
+
+test("an inspection is tied to the Chicago day and the eight reviewed recipes", async () => {
+  const { lineupReview, menuStatus, confirmationPatch, widgetSnapshot } = await import("../src/lineup.js");
+  const { SEED_CATALOG, SEED_CASE } = await import("../src/data.js");
+  const now = Date.parse("2026-12-17T05:59:59Z");
+  const state = { catalog: structuredClone(SEED_CATALOG), caseIds: [...SEED_CASE], caseLoaded: true };
+  const reviewed = lineupReview(state, now);
+  assert.equal(menuStatus(state, true, true, now).kind, "older");
+  Object.assign(state, confirmationPatch(state, reviewed, now));
+  assert.throws(() => confirmationPatch(state, reviewed, now), /already/);
+  assert.equal(menuStatus(state, true, true, now).kind, "checked");
+  assert.equal(menuStatus(state, false, true, now).kind, "offline");
+  assert.equal(menuStatus(state, true, false, now).kind, "offline");
+  assert.equal(menuStatus(state, true, true, now + 1000).kind, "older");
+  assert.throws(() => confirmationPatch(state, reviewed, now + 1000), /changed/);
+  const active = state.catalog.find(f => f.id === state.caseIds[0]);
+  active.note = "Edited description";
+  assert.equal(widgetSnapshot(state, now).checked, now);
+  active.dairyFree = !active.dairyFree;
+  assert.equal(widgetSnapshot(state, now).checked, null);
+  assert.equal(menuStatus(state, true, true, now).kind, "older");
+  state.caseIds.splice(0, 1);
+  assert.equal(widgetSnapshot(state, now), null);
+  assert.equal(menuStatus(state, true, true, now).kind, "waiting");
+});
+
+test("a pan with only pints has one stock badge and never appears in scoop suggestions or widget", async () => {
+  const { scoopChoices, widgetSnapshot } = await import("../src/lineup.js");
+  const { availabilityChips } = await import("../src/customer-ui.js");
+  const { SEED_CATALOG, SEED_CASE } = await import("../src/data.js");
+  const id = SEED_CASE[0];
+  const state = { catalog: SEED_CATALOG, caseIds: SEED_CASE, caseLoaded: true,
+    availability: { [id]: { at: Date.now(), soldOut: true, pintsAvailable: true, runningLow: true } } };
+  const badges = availabilityChips(state, id, true);
+  assert.match(badges, /Pints only/);
+  assert.doesNotMatch(badges, /Running low|Sold out|Pints available/);
+  assert.equal(scoopChoices(state).some(f => f.id === id), false);
+  const widget = widgetSnapshot(state);
+  assert.deepEqual(Object.keys(widget).sort(), ["checked", "names", "updated"]);
+  assert.equal(widget.names.length, 7);
+});
+
+test("matching Honeydew IDs preserve favorites and edited recipes remain separate", async () => {
+  const { savedRecipe, preferredRecipe, recipeName, shareDetails } = await import("../src/flavor-copy.js");
+  const catalog = ["honeydew", "honeydew-2"].map(id => ({ name: "Honeydew", id, dairyFree: true }));
+  const state = { catalog, caseIds: ["honeydew-2"] };
+  assert.equal(savedRecipe(state, ["honeydew"], "honeydew-2"), true);
+  assert.equal(preferredRecipe(state, "honeydew"), "honeydew-2");
+  assert.match(recipeName(catalog[0]), /Dairy-free/);
+  assert.match(shareDetails(catalog[1]).url, /#\/flavor\/honeydew-2$/);
+  catalog[1].note = "A new recipe";
+  assert.equal(savedRecipe(state, ["honeydew"], "honeydew-2"), false);
+  assert.equal(preferredRecipe(state, "honeydew"), "honeydew");
+});

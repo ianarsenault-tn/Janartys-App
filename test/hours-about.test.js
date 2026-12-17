@@ -96,6 +96,8 @@ test("changing today's closing time preserves a scheduled opening time", async (
   const h = await managerHarness(); const today = h.store.chicagoDate();
   h.backend.remote.scheduledHours = { [today]: { closed: false, open: "09:00", close: "18:00" } }; h.emitSnapshot();
   await h.change("hours-close-at", "17:00");
+  assert.equal(h.backend.writes.length, 0);
+  await h.click("save-hours");
   assert.equal(h.backend.remote.hoursOverride.open, "09:00");
   assert.equal(h.backend.remote.hoursOverride.close, "17:00");
 });
@@ -139,7 +141,7 @@ test("About and Privacy are reachable from every customer view without sign-in o
     await h.click("customer-tab", { id: view }); assert.match(h.root.innerHTML, /data-act="open-about"/);
     await h.click("open-about"); assert.match(h.root.innerHTML, /aria-label="About and help"/); assert.match(h.root.innerHTML, /App content version/);
     assert.match(h.root.innerHTML, /email <a href="mailto:janartys@gmail\.com">janartys@gmail\.com<\/a>/);
-    assert.match(h.root.innerHTML, /call <a href="tel:\+16159180085">615-918-0085<\/a>/);
+    assert.doesNotMatch(h.root.innerHTML, /tel:/);
     await h.click("open-privacy"); assert.match(h.root.innerHTML, /aria-label="Privacy policy"/); assert.match(h.root.innerHTML, /topic subscriptions identify the flavors/);
     await h.click("back-about"); await h.click("close-sheet");
     assert.doesNotMatch(h.root.innerHTML, /aria-label="About and help"/);

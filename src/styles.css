@@ -1,3 +1,17 @@
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Montserrat";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/montserrat/files/montserrat-latin-wght-normal.woff2") format("woff2");
+}
 :root {
   --black: #000000;
   --white: #ffffff;
@@ -12,7 +26,6 @@
   --line: rgba(74, 44, 26, 0.08);
   --heading: "Montserrat", "Aktiv Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
   --body: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-  --serif: "Fraunces", Georgia, serif;
   --phone: 393px;
   --app-safe-top: env(safe-area-inset-top);
   --screen-header-top: 12px;
@@ -143,12 +156,12 @@ html.is-native #app {
   height: 26px;
   display: block;
   background: linear-gradient(90deg, #5b8def, #c084fc 45%, #e83e8c);
-  -webkit-mask-image: url("https://images.squarespace-cdn.com/content/v1/6373c84849d6135c07860be8/ffbd2981-42f3-4a31-b6ac-781dff17741f/Janartys1.png?format=300w");
+  -webkit-mask-image: url("./assets/cone.svg");
   -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
   -webkit-mask-source-type: luminance;
-  mask-image: url("https://images.squarespace-cdn.com/content/v1/6373c84849d6135c07860be8/ffbd2981-42f3-4a31-b6ac-781dff17741f/Janartys1.png?format=300w");
+  mask-image: url("./assets/cone.svg");
   mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;
@@ -998,12 +1011,12 @@ textarea.field {
   flex: 0 0 22px;
   display: block;
   background: #ffffff;
-  -webkit-mask-image: url("https://images.squarespace-cdn.com/content/v1/6373c84849d6135c07860be8/ffbd2981-42f3-4a31-b6ac-781dff17741f/Janartys1.png?format=300w");
+  -webkit-mask-image: url("./assets/cone.svg");
   -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
   -webkit-mask-source-type: luminance;
-  mask-image: url("https://images.squarespace-cdn.com/content/v1/6373c84849d6135c07860be8/ffbd2981-42f3-4a31-b6ac-781dff17741f/Janartys1.png?format=300w");
+  mask-image: url("./assets/cone.svg");
   mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;

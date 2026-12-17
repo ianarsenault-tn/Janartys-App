@@ -1,3 +1,4 @@
+import { confirmationPatch } from "./lineup.js";
 import {
   doc,
   onSnapshot,
@@ -16,7 +17,7 @@ import {
   STORAGE_KEY,
 } from "./data.js";
 import { db } from "./firebase.js";
-import { addDays, dateLabel, normalizeSchedule, scheduledHoursPatch, SCHEDULE_DAYS } from "./hours-schedule.js";
+import { addDays, dateLabel, normalizeException, normalizeSchedule, scheduledHoursPatch, SCHEDULE_DAYS } from "./hours-schedule.js";
 
 const listeners = new Set();
 
@@ -93,6 +94,7 @@ function seedState() {
     caseIds: [...SEED_CASE],
     updatedAt: null,
     caseUpdatedAt: null,
+    lineupCheck: null,
     caseLoaded: false,
     lastSwap: null,
     lastNotice: null,
@@ -118,6 +120,7 @@ function load() {
       caseIds: parsed.caseIds,
       updatedAt: parsed.updatedAt || null,
       caseUpdatedAt: parsed.caseUpdatedAt ?? null,
+      lineupCheck: parsed.lineupCheck ?? null,
       caseLoaded: parsed.caseLoaded === true,
       lastSwap: parsed.lastSwap || null,
       lastNotice: parsed.lastNotice || null,
@@ -157,6 +160,7 @@ function applyRemote(data) {
     caseIds: data.caseIds,
     updatedAt: data.updatedAt || null,
     caseUpdatedAt: data.caseUpdatedAt ?? null,
+    lineupCheck: data.lineupCheck ?? null,
     caseLoaded: true,
     lastSwap: data.lastSwap || null,
     lastNotice: data.lastNotice || null,
@@ -412,9 +416,23 @@ export function getShopStatus(nowDate = new Date()) {
   };
 }
 
-export async function setHoursOverride(override) {
+export async function confirmLineup(reviewed) {
+  return changeLive(current => confirmationPatch(current, reviewed));
+}
+
+export async function setHoursOverride(override, expected) {
+  if (override && !normalizeException(override)) throw new Error("Choose a closing time after opening.");
+
   const hoursOverride = override ? { ...override } : null;
-  await changeLive(() => ({ hoursOverride, updatedAt: Date.now() }));
+  await changeLive(current => {
+    if (expected) {
+      const date = chicagoDate();
+      const saved = current.hoursOverride?.date === date ? current.hoursOverride : current.scheduledHours?.[date];
+      if (date !== override.date || JSON.stringify(normalizeException(saved)) !== JSON.stringify(expected.hours))
+        throw new Error("Today’s hours changed. Review the new hours and choose the time again.");
+    }
+    return { hoursOverride, updatedAt: Date.now() };
+  });
 }
 
 export async function clearHoursOverride() {
@@ -533,7 +551,7 @@ export function scoopFromHex(hex) {
 export async function addFlavor({ name, note, dairyFree, color, allowDuplicate = false }) {
   const trimmed = (name || "").trim();
   if (!trimmed) return null;
-  const blurb = (note || "").trim() || "A new house flavor.";
+  const blurb = (note || "").trim();
   const flavor = {
     name: trimmed,
     note: blurb,
@@ -585,6 +603,7 @@ window.addEventListener("storage", (e) => {
       caseIds: parsed.caseIds,
       updatedAt: parsed.updatedAt || null,
       caseUpdatedAt: parsed.caseUpdatedAt ?? null,
+      lineupCheck: parsed.lineupCheck ?? null,
       caseLoaded: parsed.caseLoaded === true,
       lastSwap: parsed.lastSwap || null,
       lastNotice: parsed.lastNotice || null,

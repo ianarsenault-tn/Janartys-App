@@ -36,15 +36,16 @@ Customers do not need an account. Four bottom-navigation tabs organize the exper
 - Cards show the flavor name, a short description, and a dairy-free chip where applicable. The page also presents the shop’s gluten-free message.
 - Staff-maintained **Pints available**, **Running low**, and **Sold out** labels appear when active. Sold-out pans remain visible but are excluded from the available-only library filter.
 - The latest incoming flavor receives a **Just out** badge for 30 minutes, with an arrival animation and accessible announcement. Undoing a swap does not create a fresh-arrival badge.
-- **Case updated** describes the last case-affecting save in the shop’s time zone; hours, notices, Instagram, and off-case catalog edits do not advance it. Older documents without that timestamp show **Case update time unavailable**. Starter data is not shown as the current case until shop data has loaded. **Connected**, **Saved view**, **Waiting for shop**, and **Offline** distinguish connection states.
-- Tap a flavor to open its story, dietary/flavor tags, availability labels, favorite control, and **Notify me** action.
+- **Checked today** means staff confirmed the eight pans on the current shop day. An older lineup displays its last known update, and cached views show **Saved view** or **Offline**. The app withholds the example pans until shop data loads. Changes to notices, hours, and descriptions cannot certify the lineup.
+- Tap a flavor for details, tags, stock, **Save favorite**, and **Share**. **Surprise me** picks a scoop from the displayed lineup, skipping sold-out pans. **Pints only** identifies a sold-out pan with take-home stock.
+- A heart marks saved flavors. Separate dairy-free recipes have their own labels. Matching Honeydew records share a customer listing while keeping both underlying IDs and saved preferences.
 
 ### Flavor library and favorites
 
 - Swipe left or right through **Freezer**, **Flavors**, **Favorites**, and **Alerts**, or use the bottom navigation. Swipes stop at either end and tolerate a small diagonal start before moving horizontally. Vertical scrolling, form controls, and Instagram controls keep their normal behavior.
 - Browse active flavors received from the live shop document, including flavors not currently in the freezer. Archived flavors remain in saved Favorites with an Archived label, so they can still be removed or restored later.
 - Search by flavor name, description, or tags. Combine **In the freezer** and **Dairy-free** filters, including within Favorites.
-- Each library card retains its scoop color and description and indicates whether the flavor is currently in the freezer.
+- Each tab remembers its search, filters, and scroll position during the session. After staff confirmation, available favorites sort first. Otherwise, **Last lineup** and **Last listed** describe the previous menu.
 - Heart or unheart a flavor from its library card or detail sheet. Favorites persist across app launches on that device/browser.
 - Empty favorites and unmatched searches offer a route back to the library or a way to clear filters.
 - Favorites use local device storage. They do not create Firebase customer accounts, synchronize between devices, or reserve a flavor.
@@ -53,13 +54,13 @@ Customers do not need an account. Four bottom-navigation tabs organize the exper
 
 - The status card shows whether the shop is open, its closing time, or its next scheduled opening. Tap it for today’s hours, the regular schedule, and upcoming dated exceptions.
 - The configured schedule is Wednesday–Sunday, 11:30am–9pm, with Monday and Tuesday closed. Staff can override today’s schedule or plan holiday closures and special openings in advance. Time calculations use `America/Chicago`.
-- The hours sheet includes a tap-to-call link and directions through Apple Maps, Google Maps, or Waze for the configured shop address.
+- **Visit us** shows hours and directions in Apple Maps, Google Maps, or Waze. The number appears as plain text below directions. Menu and detail screens have no phone shortcut.
 - A **From the shop** banner displays the latest active notice above the freezer. Posting another notice replaces it; notices expire at midnight in the shop’s time zone.
 - The **From @janartys** card shows a staff-selected image and caption and links to the configured Instagram post/profile. The optional automatic feed also supports tap-to-play videos with native controls and an **Open in Instagram** fallback. Setup is still pending; the feed remains disabled. See [INSTAGRAM.md](INSTAGRAM.md).
 
 ### About, help, and privacy
 
-**About, help & privacy** is available from customer screens and Manager, including before sign-in. It includes tappable email and phone contacts, the app content version, an explanation of device-local favorites, and the privacy policy. Only the email address and phone number are linked; the words “email” and “call” remain plain text. A standalone [privacy policy](https://ianarsenault-tn.github.io/Janartys-App/privacy.html) also works without JavaScript.
+**About, help & privacy** is available from customer screens and Manager, including before sign-in. It includes email support, the app content version, information about saved favorites and a [privacy policy](https://ianarsenault-tn.github.io/Janartys-App/privacy.html) that is also available without JavaScript.
 
 Drawers can be pulled down from the wide top strip around the centered dash; the separate close button and keyboard dismissal remain available. On landscape phones, What's Out arranges the eight pans in two equal rows of four, with vertical scrolling when needed.
 
@@ -69,9 +70,13 @@ Manager is separate from customer navigation. Staff sign in with an allowlisted 
 
 ### Manage the eight pans
 
+At opening, use **Check today’s lineup**. Compare the eight names, variants and stock labels with the actual case. Correct any differences, then tap **Confirm today’s lineup**. Previewing the list is free of database writes. Confirmation expires at midnight in Smyrna. A change in pans, recipe names or dairy-free status requires a new check. A concurrent change to the reviewed pans or stock blocks confirmation.
+
+To replace a pan, use the following steps.
+
 1. Tap the pan to replace.
 2. Search the replacement catalog or choose a staff shortcut. Flavors already in the freezer are excluded from replacement choices.
-3. Select a flavor and confirm **Swap in …**.
+3. Select a flavor and confirm **Swap in …**. The action stays below the scrolling list.
 4. After the server confirms the change, connected customers receive the updated case. Manager stays open and offers **Undo swap**.
 
 Swaps check the current server state before saving. If another staff member has already changed that pan, the stale selection is rejected instead of overwriting it.
@@ -109,7 +114,7 @@ Adding or renaming to an existing name (ignoring case and repeated spaces) shows
 | **Plan special hours** | Schedule, edit, or remove a dated closure or special opening up to 366 days ahead, with at most 60 upcoming exceptions. |
 | **Closed today** | Marks the shop closed for the current shop date. |
 | **Open today** | Uses an 11:30am–9pm window for the current shop date. |
-| **Closing at** | Saves a changed closing time for today and opens a suggested notice for preview. Re-selecting the saved time does not write again. The hours change is separate from posting that notice. |
+| **Closing at** | Choose a time after opening and tap **Save hours**. A separate announcement preview follows a successful change. Skipping that announcement preserves any earlier notice draft. |
 | **Instagram** | Saves an HTTPS image URL, caption, and HTTPS post/profile link, or resets the card to its default content. Invalid URLs retain the draft and show an error; blank image/link fields use the default photo/profile. |
 
 Today’s quick controls take priority over a planned exception. Saving today’s dated hours replaces that quick override. Saves wait for confirmation; failed saves retain the draft, and conflicting edits require reviewing the latest hours.
@@ -120,13 +125,13 @@ Hours overrides apply only to their stored shop date. Manager includes **Connect
 
 - Sign-in includes readable errors, a password-reset action for allowlisted staff, and a local cooldown after repeated failed attempts.
 - Firebase Auth may persist a signed-in session across reloads. Closing a tab alone does not guarantee sign-out.
-- Explicit **Log out** ends the session. Manager also signs staff out after 15 minutes of inactivity while Manager is open. Both return to Manager unlock with a signed-out message; failed sign-out reports that the session is still open.
+- **Lock & return to freezer** signs out before showing the customer view. **Log out** returns to the unlock screen. Manager checks its 15-minute idle deadline when the app resumes and reports unsuccessful sign-outs.
 - Firestore rules restrict writes to the approved Firebase account IDs and their matching staff emails. A hidden Manager entry point and client-side allowlist cannot grant database access. See [FIRESTORE.md](FIRESTORE.md).
 
 ## Design, interaction, and accessibility
 
 - A branded splash appears for roughly one second on each page/app launch, with a bounded fallback so it cannot remain indefinitely.
-- The freezer has inner padding around its responsive card grid. Longer words, such as **Butterscotch**, scale only as needed; multiword names wrap between words. On narrow cards, long names can use the full card width below the scoop to preserve readable type.
+- The freezer has inner padding around its responsive card grid. Multiword names wrap between words where possible. Long words can use the full card width below the scoop.
 - Phone and iPad layouts support portrait, landscape, dynamic viewport height, and safe-area insets around notches and the home indicator. Wider app windows use a tablet layout capped at 1280px.
 - Subtle card presses, freezer entrance/arrival motion, and animated detail sheets provide feedback. Supported native devices add light haptics for flavor/favorite interactions and successful swaps.
 - Sheets support close buttons, backdrop dismissal, dragging the handle down, and Escape. Keyboard focus is contained within an open sheet and restored to the triggering control where available; background content becomes inactive.
@@ -157,7 +162,7 @@ Tablet layouts can be previewed in the browser. Native iPad builds require the u
 | **New flavors** | Any flavor joins the freezer, including returning flavors and favorites. |
 | **Shop announcements** | A staff notice, such as a change of hours. |
 
-All choices start off. **Notify me** in a flavor’s detail sheet saves that flavor as a favorite, selects the favorite-flavor category, and opens Alerts. Only the Alerts-screen **Notify me** action can request system notification permission, after checking that native push and the relay are configured. Browsing, hearting a flavor, or toggling categories does not prompt for permission.
+All choices start off. Until native messaging and the relay are ready, the app offers saved favorites and local alert preferences. Once ready, **Set up alerts** in a flavor sheet saves the flavor, selects its category and opens Alerts. The Alerts screen lists the followed flavors. Only **Notify me** can request system permission.
 
 Preferences remain editable. Once enabled on iOS, topic subscriptions follow those choices; **Turn off all alerts** removes the messaging token. Flavor notifications open the corresponding flavor’s details, while shop announcements open the freezer.
 
@@ -188,6 +193,7 @@ Firebase project `janarty-s`, Firestore document `shop/live`, is the shared sour
 | --- | --- |
 | `catalog` | Flavor IDs, names, descriptions/stories, scoop colors, dietary flags, and tags. |
 | `caseIds` | Ordered IDs for the eight active pans. |
+| `lineupCheck` | Optional staff confirmation time and a key identifying the ordered recipes reviewed. |
 | `caseUpdatedAt` | Optional timestamp for swaps, undo, pan availability, and edits to flavors currently in the case. Missing legacy values remain unknown until a case-affecting save. |
 | `updatedAt` | Latest confirmed shop update: case/catalog, availability, notice, hours (including clear), or Instagram (including reset). |
 | `lastSwap` | Latest swap or undo, including information needed for a guarded undo. |
@@ -215,6 +221,9 @@ After the app loads, cached shop data remains browsable if Firestore is unreacha
 Clearing device storage removes local favorites/preferences and cached data. Live shop state remains in Firestore. Cached information is not a guarantee of current availability, and staff transaction/notice saves require connectivity.
 
 ### Cost controls
+
+- The app uses one existing listener on `shop/live`. The freezer, sharing, filters, and iOS widget reuse the data already received. No extra Firebase listener, polling job, Cloud Function, or paid plan is needed.
+- Staff confirmation uses a transaction on that document, normally one read and one write. Retries and delivery of changed documents to listeners use [normal Firestore quota](https://firebase.google.com/docs/firestore/pricing). A repeated check of the already confirmed lineup is blocked. Keep the project on [Spark](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) to avoid paid overages. Quota exhaustion can interrupt service.
 
 - Favorites and preferences stay on the device: no customer Auth records, per-user Firestore documents, or extra Firestore writes for those actions.
 - The alert architecture uses [no-cost FCM](https://firebase.google.com/pricing) and a Cloudflare relay instead of Firebase Cloud Functions. It does not require a Firebase billing upgrade.
@@ -255,7 +264,7 @@ npx cap open ios
 
 `cap:sync` rebuilds the web app and copies it into the native project. In Xcode, select the **App** target, configure your signing team, select a simulator or connected iPhone, and run. The bundle ID is `com.janartys.app`.
 
-Native status-bar, splash-screen, and haptics plugins are included. See [IOS.md](IOS.md) for native notes. Push setup is a separate step: install the correct Firebase iOS plist with App target membership, complete Apple/APNs configuration, then follow [PUSH_NOTIFICATIONS.md](PUSH_NOTIFICATIONS.md) before running `npm run ios:enable-push` and syncing again.
+Native sharing, status bar, splash screen and haptics plugins are included. The **FreezerWidget** extension reads a dated menu saved by the app. Register the App Group for both targets before signing. See [IOS.md](IOS.md) for setup. Push setup is separate. Follow [PUSH_NOTIFICATIONS.md](PUSH_NOTIFICATIONS.md) before running `npm run ios:enable-push` and syncing again.
 
 The app icon uses Janarty’s heart-and-cone mark with its blue/purple-to-pink gradient on warm cream, matching the app’s palette. The [1024×1024 PNG](public/brand/janartys-app-icon.png) is included in the iOS AppIcon asset catalog; matching browser and Apple home-screen icons are linked from the web app. See [branding assets](public/brand/README.md) for file sizes and update instructions.
 
