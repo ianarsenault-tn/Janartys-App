@@ -9,6 +9,7 @@ import {
   HOURS_BLURB,
   SEED_INSTAGRAM,
   SHOP_MAPS_URL,
+  SHOP_PHONE_TEL,
   STAFF_SESSION_KEY,
 } from "./data.js";
 import {
@@ -28,7 +29,7 @@ import { createInstagramFeed, featuredInstagram, FEED_REFRESH_MS } from "./insta
 import { setupInstagramVideo } from "./instagram-video.js";
 import { activeNotice, freshSwap, JUST_OUT_MS, safeImageSrc, swapKey } from "./presentation.js";
 import { setupSheetInteractions } from "./sheet-interactions.js";
-import { setupCustomerSwipes } from "./customer-swipes.js";
+import { PAGES, setupCustomerSwipes } from "./customer-swipes.js";
 import { tapFeedback } from "./feedback.js";
 import { fitFlavorNames, setupFlavorNameFitting } from "./flavor-name-fit.js";
 import { getCustomer, subscribeCustomer, toggleFavorite, setAlertPreference, customerStorageAvailable } from "./customer-store.js";
@@ -191,7 +192,7 @@ const ui = {
   operationBusy: false,
   operationMessage: "",
 };
-const isCustomerView = () => ["case", "library", "favorites", "alerts"].includes(ui.view);
+const isCustomerView = () => PAGES.includes(ui.view);
 
 function coneSvg(cls = "nav-mark") {
   return `<span class="${cls}" aria-hidden="true"></span>`;
@@ -434,11 +435,12 @@ function goCase() {
 }
 
 function goCustomer(view) {
+  const from = PAGES.indexOf(ui.view);
   if (isCustomerView()) {
     tabHistory.set(ui.view, { librarySearch: ui.librarySearch, inCaseOnly: ui.inCaseOnly, dairyFreeOnly: ui.dairyFreeOnly,
       top: root.querySelector(".screen")?.scrollTop || 0 });
   }
-  ui.view = ["case", "library", "favorites", "alerts"].includes(view) ? view : "case";
+  ui.view = PAGES.includes(view) ? view : "case";
   ui.sheet = null; ui.storyId = null; ui.selectedPan = null;
   const last = tabHistory.get(ui.view);
   ui.librarySearch = last?.librarySearch || "";
@@ -446,6 +448,16 @@ function goCustomer(view) {
   ui.dairyFreeOnly = !!last?.dairyFreeOnly;
   history.replaceState(null, "", ui.view === "case" ? "#/" : `#/${ui.view}`);
   render();
+  const to = PAGES.indexOf(ui.view);
+  if (from < 0 || from === to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const screen = root.querySelector(".screen");
+  const buttons = root.querySelectorAll(".customer-nav button");
+  if (screen && buttons[from] && buttons[to]) {
+    screen.classList.add(to > from ? "tab-forward" : "tab-back");
+    const offset = buttons[from].offsetLeft - buttons[to].offsetLeft;
+    buttons[to].style.setProperty("--tab-start", offset + "px");
+    buttons[to].classList.add("tab-selected");
+  }
 }
 
 function routeCustomer() {
@@ -668,6 +680,10 @@ function renderHoursSheet() {
       <div class="sheet-title">Visit Janarty’s</div>
       <p class="story-body">${esc(HOURS_BLURB)}</p>
       <p class="hours-today">${esc(status.todayLine)}</p>
+      <div class="visit-phone">
+        <span>Shop phone</span>
+        <a href="tel:${SHOP_PHONE_TEL}" aria-label="Call Janarty’s at 615-918-0085">${icon("phone")}615-918-0085</a>
+      </div>
       ${scheduledHoursList(getScheduledHours(), chicagoDate(), formatClock)}
       <div class="hours-visit-label">Directions</div>
       <p class="hours-addr">111 Front Street, Smyrna</p>
@@ -676,7 +692,6 @@ function renderHoursSheet() {
         <a class="maps-row" href="${esc(google)}" target="_blank" rel="noopener noreferrer">Google Maps</a>
         <a class="maps-row" href="${esc(waze)}" target="_blank" rel="noopener noreferrer">Waze</a>
       </div>
-      <p class="device-note">Shop phone · 615-918-0085</p>
     </aside>
   `;
 }
@@ -702,6 +717,18 @@ function renderMapsSheet() {
   `;
 }
 
+
+// Only run the entrance once the splash is gone and the real pans are visible.
+function revealFreezer() {
+  if (caseIntroduced || ui.sheet || document.querySelector("#splash")) return;
+  const pans = root.querySelectorAll(".case > .card");
+  if (!pans.length) return;
+  caseIntroduced = true;
+  root.querySelector(".case").classList.add("case-enter");
+  pans.forEach((pan, index) => pan.style.setProperty("--pan-index", index));
+}
+
+window.addEventListener("janartys-revealed", revealFreezer, { once: true });
 
 function renderCase() {
   const state = getState();
@@ -771,7 +798,7 @@ function renderCase() {
       <div class="lineup-heading"><h2>${menuTitle(menu)}</h2>
         ${flavors.length ? `<span>${menu.kind === "checked" && hits ? hits + (hits === 1 ? " favorite" : " favorites") : "8 pans"}</span>` : ""}
       </div>
-      <div class="case ${!caseIntroduced ? "case-enter" : ""}">${cards || `<p class="empty-cat" role="status">Current flavors haven’t loaded yet. Please reconnect to see what’s out.</p>`}</div>
+      <div class="case">${cards || `<p class="empty-cat" role="status">Current flavors haven’t loaded yet. Please reconnect to see what’s out.</p>`}</div>
       <span class="sr-only" role="status">${arrival ? `${esc(fresh.inName || flavorById(fresh.inId)?.name || "A new flavor")} just came out` : ""}</span>
       ${choices.length ? `<button type="button" data-act="surprise" class="surprise">${icon("surprise")}Surprise me${accent ? `<span aria-hidden="true" class="season">${({winter:"❄︎", hearts:"♥", autumn:"❧"})[accent]}</span>` : ""}</button>` : ""}
       ${igCardHtml()}
@@ -781,7 +808,7 @@ function renderCase() {
     ${sheet}
     ${toastHtml()}
   `;
-  caseIntroduced = true;
+  revealFreezer();
   refreshCaseInfo();
 }
 
@@ -1305,7 +1332,8 @@ root.addEventListener("click", async (e) => {
   if (act === "favorite") {
     const id = t.dataset.id;
     toggleFavorite(id, recipeIds(getState(), id));
-    if (saved(id)) [...root.querySelectorAll(".favorite-button")].find(el => el.dataset.id === id)?.classList.add("hearted");
+    const buttons = root.querySelectorAll(ui.sheet === "story" ? ".story-sheet .favorite-button" : ".library-card .favorite-button");
+    if (saved(id)) [...buttons].find(el => el.dataset.id === id)?.classList.add("hearted");
     void tapFeedback(); return;
   }
   if (act === "surprise") { surprise(); return; }
@@ -1572,7 +1600,11 @@ root.addEventListener("change", async (e) => {
     const save = root.querySelector('[data-act="save-hours"]');
     if (save) save.disabled = ui.operationBusy;
   }
-  if (act === "alert-preference") setAlertPreference(t.dataset.id, t.checked);
+  if (act === "alert-preference") {
+    setAlertPreference(t.dataset.id, t.checked);
+    const option = [...root.querySelectorAll(".alert-option input")].find(el => el.dataset.id === t.dataset.id);
+    option?.classList.add("just-toggled");
+  }
   if (act === "stock-toggle") {
     const id = t.dataset.id, key = t.dataset.key, checked = t.checked;
     void staffOperation(() => setFlavorAvailability(id, key, checked));
