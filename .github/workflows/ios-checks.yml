@@ -26,3 +26,32 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO build
           test -d "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/PlugIns/FreezerWidget.appex"
+      - name: Save a simulator build and launch on an iPhone
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app"
+          mkdir -p preview
+          ditto -c -k --keepParent "$app" preview/Janartys-Simulator.zip
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          phones = [d for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")]
+          print(next((d for d in phones if d["name"] == "iPhone 17 Pro"), phones[-1])["udid"])')
+          xcrun simctl list devices | grep "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl io "$device" recordVideo --codec=h264 preview/Launch.mp4 &
+          recorder=$!
+          trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" || true' EXIT
+          sleep 2
+          xcrun simctl launch "$device" com.janartys.app
+          sleep 15
+          xcrun simctl io "$device" screenshot preview/Freezer.png
+          xcrun simctl spawn "$device" launchctl list | grep com.janartys.app
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          name: Janartys-iOS-Simulator
+          path: preview/
+          retention-days: 3
+          if-no-files-found: error
