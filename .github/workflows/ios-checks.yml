@@ -38,14 +38,24 @@ jobs:
           name: Janartys-iOS-Simulator
           path: Janartys-Simulator.zip
           retention-days: 3
-      - name: Boot an iPhone
-        if: github.event_name == 'workflow_dispatch'
+
+  preview:
+    needs: ios
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Janartys-iOS-Simulator
+      - name: Boot an iPhone on iOS 18
         timeout-minutes: 6
         run: |
+          ditto -x -k Janartys-Simulator.zip .
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
-          phones = [d for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")]
-          print(next((d for d in phones if d["name"] == "iPhone 17 Pro"), phones[-1])["udid"])')
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, ds in devices.items() if "iOS-18-" in runtime for d in ds if d["name"] == "iPhone 16 Pro"))')
           xcrun simctl list devices | grep "$device"
           xcrun simctl bootstatus "$device" -b
           echo "device=$device" >> "$GITHUB_ENV"
@@ -54,7 +64,7 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p preview
-          xcrun simctl install "$device" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl install "$device" App.app
           xcrun simctl launch "$device" com.janartys.app
           sleep 20
           xcrun simctl io "$device" screenshot preview/Freezer.png
