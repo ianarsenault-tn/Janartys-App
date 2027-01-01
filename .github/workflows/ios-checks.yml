@@ -43,7 +43,7 @@ jobs:
     needs: ios
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -61,33 +61,67 @@ jobs:
           echo "device=$device" >> "$GITHUB_ENV"
       - name: Launch and capture the native freezer
         if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 3
+        timeout-minutes: 7
         run: |
           mkdir -p preview
           xcrun simctl install "$device" App.app
           xcrun simctl launch "$device" com.janartys.app
-          sleep 20
+          sleep 70
           xcrun simctl io "$device" screenshot preview/Freezer.png
           xcrun simctl spawn "$device" launchctl list | grep com.janartys.app
-      - name: Record a second launch
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 2
-        shell: python3 {0}
+      - name: Exercise the WebView in a separate instrumented simulator copy
+        timeout-minutes: 5
         run: |
-          import os, signal, subprocess, time
-          device = os.environ["device"]
-          sim = ["xcrun", "simctl"]
-          subprocess.run(sim + ["terminate", device, "com.janartys.app"], check=True)
-          time.sleep(2)
-          capture = subprocess.Popen(sim + ["io", device, "recordVideo", "--codec=h264", "preview/Launch.mp4"])
-          try:
-              time.sleep(2)
-              subprocess.run(sim + ["launch", device, "com.janartys.app"], check=True)
-              time.sleep(9)
-          finally:
-              capture.send_signal(signal.SIGINT)
-              capture.wait(timeout=20)
-          assert os.path.getsize("preview/Launch.mp4") > 0
+          xcrun simctl terminate "$device" com.janartys.app
+          cat >> App.app/public/index.html <<'EOF'
+          <script>
+          const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+          const click = selector => {
+            const el = document.querySelector(selector);
+            if (!el) throw Error("Missing " + selector);
+            el.click();
+          };
+          const tab = id => click('.customer-nav [data-id="' + id + '"]');
+          addEventListener('load', async () => {
+            try {
+              await wait(15000);
+              console.log("SimTest pans",document.querySelectorAll(".case .card").length);
+              tab("library");
+              await wait(4000);
+              click(".library-card .favorite-button");
+              await wait(2000);
+              tab("favorites");
+              await wait(3000);
+              if (!document.querySelector(".library-card [aria-pressed=true]")) throw Error("Favorite missing");
+              console.log("SimTest favorite saved");
+              await wait(10000);
+              tab("alerts");
+              await wait(4000);
+              if (!document.querySelector(".alerts-screen")) throw Error("Alerts missing");
+              tab("case");
+              await wait(2000);
+              click(".visit-link");
+              await wait(2000);
+              if (!document.querySelector('a[href="tel:+16159180085"]')) throw Error("Phone missing");
+              console.log("SimTest tabs and visit passed");
+              await wait(12000);
+              click(".sheet-close");
+              await wait(1000);
+              console.log("SimTest final pans",document.querySelectorAll(".case .card").length);
+            } catch (err) { console.log("SimTest failure",err.message); }
+          });
+          </script>
+          EOF
+          xcrun simctl install "$device" App.app
+          xcrun simctl launch --stdout="$RUNNER_TEMP/console.txt" --stderr="$RUNNER_TEMP/errors.txt" "$device" com.janartys.app
+          sleep 31
+          xcrun simctl io "$device" screenshot preview/Favorites.png
+          sleep 15
+          xcrun simctl io "$device" screenshot preview/Visit.png
+          sleep 20
+          xcrun simctl io "$device" screenshot preview/Return.png
+          grep -Eh 'SimTest|Firestore.*(error|failed|offline)' "$RUNNER_TEMP"/{console,errors}.txt | cut -c1-180 || true
+          grep -q 'SimTest tabs and visit passed' "$RUNNER_TEMP"/{console,errors}.txt
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'workflow_dispatch'
         with:
