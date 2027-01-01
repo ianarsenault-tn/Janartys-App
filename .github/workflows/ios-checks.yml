@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: Prepare a read-only customer demo on the disposable runner
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/simulator-demo.mjs
       - run: npm run cap:sync
       - name: Compile app and embedded widget without signing
         run: |
